@@ -13,7 +13,7 @@ import torch
 import torch.utils.data as data
 
 from src.generation.ddim.models.diffusion_ddim import ModelDDIM
-from src.generation.ddim.models.diffusion_cfg import ModelDDIMCFG, CFGWrapper
+from src.generation.ddim.models.diffusion_covariates import ModelDDIMCovariates, CFGWrapper
 from src.generation.ddim.covariates import drop_conditions
 from src.generation.ddim.models.ema import EMAHelper
 from src.generation.ddim.functions import count_parameters, get_optimizer, get_scheduler, get_scheduler_warmup
@@ -172,7 +172,7 @@ def build_model(config):
     if config.model.model == "ddim":
         return ModelDDIM(config)
     if config.model.model == "ddim_cfg":
-        return ModelDDIMCFG(config)
+        return ModelDDIMCovariates(config)
     raise NotImplementedError(config.model.model)
 
 
