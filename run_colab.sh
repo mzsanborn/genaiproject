@@ -1,11 +1,11 @@
 #!/bin/bash
-# Baseline + CFG DDIM on Colab (fits a T4: ~63M params, fp16 autocast).
+# Baseline + CFG + No-CFG DDIM on Colab (fits a T4: ~63M params, fp16 autocast).
 # Normally launched from colab/run_ddim.ipynb. By hand, in a Colab cell:
 #   from google.colab import auth; auth.authenticate_user()     # Drive API access
 #   !git clone -b cfg-demographics <repo-url> /content/genaiproject
 #   %cd /content/genaiproject
 #   !pip install -q pytorch_warmup
-#   !bash run_colab.sh baseline      # or: cfg
+#   !bash run_colab.sh baseline      # or: cfg, demographics_no_cfg
 #   !bash run_colab.sh baseline baseline_standard   # optional 2nd arg = run name (folders)
 #
 # Storage model (the standard pattern for ephemeral GPU machines):
@@ -37,9 +37,10 @@ BACKUP_EVERY_MIN=${BACKUP_EVERY_MIN:-20}
 TIMESTEPS=${TIMESTEPS:-100}   # DDIM sampling steps (100 used for all reported runs)
 
 case "$WHICH" in
-  baseline) CONFIG=tcga_landmark_ddim_baseline.yml ;;  # tissue-conditioned replication
-  cfg)      CONFIG=tcga_landmark_ddim_cfg.yml ;;       # cancer type + sex + race + age, CFG
-  *) echo "usage: $0 baseline|cfg [run_name]"; exit 1 ;;
+  baseline)            CONFIG=tcga_landmark_ddim_baseline.yml ;;  # tissue-conditioned replication
+  cfg)                 CONFIG=tcga_landmark_ddim_cfg.yml ;;       # cancer type + sex + race + age, CFG
+  demographics_no_cfg) CONFIG=tcga_landmark_ddim_no_cfg.yml ;;    # cancer type + sex + race + age, no CFG
+  *) echo "usage: $0 baseline|cfg|demographics_no_cfg [run_name]"; exit 1 ;;
 esac
 
 RESUME_FLAG="--resume_training"   # main_ddim.py falls back to a fresh start if no checkpoint exists
