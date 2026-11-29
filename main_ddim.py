@@ -12,10 +12,16 @@ import time as t
 import pandas as pd
 
 # import torch.utils.tensorboard as tb
-sys.path.append("/content/genaiproject/src/generation/ddim")
-from runners.diffusion import Diffusion
+# Paths relative to this file, so it runs from any clone (Colab, local, ...)
+REPO_ROOT = os.path.dirname(os.path.abspath(__file__))
+DDIM_DIR = os.path.join(REPO_ROOT, "src", "generation", "ddim")
+sys.path.insert(0, REPO_ROOT)
+from src.generation.ddim.runners.diffusion import Diffusion
 
-os.chdir("/content/genaiproject/src/generation/ddim")
+# configs/, results/ and the --exp folder are resolved relative to the ddim folder
+# (as in the original code). Pass an absolute --exp (e.g. on Google Drive) to keep
+# checkpoints across Colab sessions.
+os.chdir(DDIM_DIR)
 
 # SEED
 torch.manual_seed(42)
@@ -115,8 +121,35 @@ def parse_args_and_config():
         help="eta used to control the variances of sigma",
     )
     parser.add_argument("--sequence", action="store_true")
+    parser.add_argument("--backup", type=str, default="",
+                        help="Off-machine backup location (Drive folder under My Drive for "
+                             "--backup_backend drive, or a directory for local). Empty = no backup.")
+    parser.add_argument("--backup_backend", type=str, default="drive", choices=["drive", "local"])
+    parser.add_argument("--backup_every_min", type=float, default=20.0,
+                        help="Upload the latest checkpoint at most this often (minutes).")
     args = parser.parse_args()
     args.log_path = os.path.join(args.exp, "logs", args.doc)
+
+    # Off-machine backup (see src/generation/ddim/remote_backup.py)
+    args.backup_mgr = None
+    if args.backup:
+        from src.generation.ddim.remote_backup import Backup, make_backend
+        args.backup_mgr = Backup(make_backend(args.backup_backend, args.backup), args.exp,
+                                 every_min=args.backup_every_min)
+        args.backup_mgr.check()  # fail now, not hours into training
+        print(f"[backup] OK: {args.backup_mgr.describe()} (every {args.backup_every_min:g} min)")
+
+    # Resume: on a fresh machine, pull the checkpoint back from the backup first.
+    if args.resume_training:
+        ckpt = os.path.join(args.log_path, "ckpt.pth")
+        if not os.path.exists(ckpt) and args.backup_mgr is not None:
+            print("[backup] no local checkpoint; restoring from backup ...")
+            args.backup_mgr.restore(args.log_path)
+        if os.path.exists(ckpt):
+            print(f"Resuming from {ckpt}")
+        else:
+            print("No checkpoint found locally or in the backup: starting from scratch")
+            args.resume_training = False
 
     # parse config file
     with open(os.path.join("configs", args.config), "r") as f:
@@ -226,7 +259,8 @@ def parse_args_and_config():
     #device = [torch.device(args.device[i]) for i in args.device]
     list_devices = args.device.strip("[]").split(",")
     #device = [torch.device(int(list_devices[i])) for i in range(len(list_devices))]
-    device = [int(list_devices[i]) for i in range(len(list_devices))]
+    # "[0]" -> [0] (GPU ids); "cpu" -> ["cpu"] (for local smoke tests)
+    device = [int(d) if d.strip().isdigit() else d.strip() for d in list_devices]
     logging.info("Using device (s): {}".format(device))
     new_config.device = device
 
@@ -363,15 +397,23 @@ def main():
     d['noise_avg'] = df['avg'].values[-1].item()
     d['loss'] = df['loss'].values[-1].item()
 
-    # build csv
+    # build csv (nested values, e.g. CFG guidance weights, stored as strings)
+    d = {k: (str(v) if isinstance(v, dict) else v) for k, v in d.items()}
     df_temp = pd.DataFrame(data=d, index=[0])
 
-    # Load results dataframe
-    df = pd.read_csv(PATH_RESULTS_DATAFRAME, sep =',')
-    
-    # Merge dataframes
-    df = pd.concat([df, df_temp])
+    # Load results dataframe (create it on first run)
+    if os.path.exists(PATH_RESULTS_DATAFRAME):
+        df = pd.read_csv(PATH_RESULTS_DATAFRAME, sep =',')
+        df = pd.concat([df, df_temp])
+    else:
+        df = df_temp
     df.to_csv(PATH_RESULTS_DATAFRAME, sep =',', header=True, index=False)
+
+    # Upload samples, metrics and logs (checkpoints were uploaded after training)
+    if ARGS.backup_mgr is not None:
+        ARGS.backup_mgr.sync_tree(ARGS.exp, label="results")
+        ARGS.backup_mgr.backend.upload(PATH_RESULTS_DATAFRAME, "results_ddim.csv")
+        print(f"[backup] results uploaded to {ARGS.backup_mgr.describe()}")
 
 #This will call the function main() and when main finishes, it will exit giving the system the return code that is the result of main()
 #If you execute a Python script directly, __name__ is set to "__main__", but if you import it from another script, it is not.

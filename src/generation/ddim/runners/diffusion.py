@@ -13,6 +13,8 @@ import torch
 import torch.utils.data as data
 
 from src.generation.ddim.models.diffusion_ddim import ModelDDIM
+from src.generation.ddim.models.diffusion_cfg import ModelDDIMCFG, CFGWrapper
+from src.generation.ddim.covariates import drop_conditions
 from src.generation.ddim.models.ema import EMAHelper
 from src.generation.ddim.functions import count_parameters, get_optimizer, get_scheduler, get_scheduler_warmup
 from src.generation.ddim.functions.losses import loss_registry
@@ -70,6 +72,116 @@ def get_beta_schedule(beta_schedule, *, beta_start, beta_end, num_diffusion_time
         raise NotImplementedError(beta_schedule)
     assert betas.shape == (num_diffusion_timesteps,)
     return betas
+
+
+# Seconds to wait before each retry: 5 attempts spread over ~3.5 minutes.
+RETRY_WAITS = (10, 30, 60, 120)
+
+
+def retry_io(fn, what, waits=RETRY_WAITS):
+    """
+    Run a file operation, retrying on OSError. Colab's Google Drive mount
+    occasionally fails a single open/write (e.g. FileNotFoundError on a file
+    that exists); one such hiccup used to kill a multi-hour training run.
+    Tries once, then once after each wait in `waits`. If every attempt fails
+    it logs an error and returns None, so training continues (that log row or
+    checkpoint is skipped; the next one will be attempted as normal).
+    """
+    tries = len(waits) + 1
+    for i in range(tries):
+        try:
+            return fn()
+        except OSError as e:
+            if i == tries - 1:
+                logging.error(f"{what} failed {tries} times ({e!r}); skipping it and continuing training")
+                return None
+            logging.warning(f"{what} failed ({e!r}); attempt {i + 1}/{tries}, "
+                            f"retrying in {waits[i]}s")
+            time.sleep(waits[i])
+
+
+def append_csv_row(path, row):
+    def _write():
+        with open(path, "a") as f:
+            csv.writer(f).writerow(row)
+    retry_io(_write, f"append to {os.path.basename(path)}")
+
+
+def save_atomic(obj, path):
+    """
+    Write a checkpoint to (local) disk via a temp file + rename, so an interrupted
+    write never corrupts the last good checkpoint. Off-machine copies are made
+    separately by remote_backup.Backup, never by writing into a mounted cloud folder.
+    """
+    def _save():
+        tmp = path + ".tmp"
+        torch.save(obj, tmp)
+        os.replace(tmp, path)
+    retry_io(_save, f"save {os.path.basename(path)}")
+
+
+class ValLossTracker:
+    """
+    Validation loss with FIXED noise and timesteps (drawn once, seeded), so values
+    are comparable across training. Evaluated with the EMA weights (what sampling
+    uses), in eval mode, with the conditioning given (no CFG dropout).
+    """
+    def __init__(self, val_dataset, num_timesteps, device, draws=8, seed=1234):
+        X, y = val_dataset.tensors
+        g = torch.Generator().manual_seed(seed)
+        n = len(X)
+        self.X, self.y, self.device = X.float(), y, device
+        self.t = torch.randint(0, num_timesteps, (draws, n), generator=g)
+        self.e = torch.randn((draws,) + tuple(X.shape), generator=g)
+
+    @torch.no_grad()
+    def __call__(self, model, betas, ema_helper=None, bs=2048):
+        net = model.module if isinstance(model, torch.nn.DataParallel) else model
+        saved = None
+        if ema_helper is not None:  # swap EMA weights in, restore afterwards
+            saved = {k: v.detach().clone() for k, v in net.state_dict().items()}
+            ema_helper.ema(net)
+        was_training = net.training
+        net.eval()
+        a_bar = (1 - betas).cumprod(dim=0)
+        total, count = 0.0, 0
+        for d in range(self.t.shape[0]):
+            for i in range(0, len(self.X), bs):
+                x0 = self.X[i:i + bs].to(self.device)
+                y = self.y[i:i + bs].to(self.device)
+                t = self.t[d, i:i + bs].to(self.device)
+                e = self.e[d, i:i + bs].to(self.device)
+                a = a_bar.index_select(0, t).view(-1, 1)
+                xt = x0 * a.sqrt() + e * (1.0 - a).sqrt()
+                with autocast():
+                    out = net(xt, t.float(), y)
+                total += (e - out.float()).square().sum(dim=1).sum().item()
+                count += len(x0)
+        if saved is not None:
+            net.load_state_dict(saved)
+        net.train(was_training)
+        return total / count
+
+
+def is_cfg(config):
+    return config.model.model == "ddim_cfg"
+
+
+def build_model(config):
+    """'ddim' = baseline tissue-conditioned model, 'ddim_cfg' = covariate CFG model."""
+    if config.model.model == "ddim":
+        return ModelDDIM(config)
+    if config.model.model == "ddim_cfg":
+        return ModelDDIMCFG(config)
+    raise NotImplementedError(config.model.model)
+
+
+def guidance_weights(config):
+    """{covariate: weight} from config.cfg.guidance (None / missing = plain conditional)."""
+    g = getattr(getattr(config, "cfg", None), "guidance", None)
+    if g is None:
+        return {}
+    return dict(vars(g)) if not isinstance(g, dict) else dict(g)
 
 class Diffusion(object):
     def __init__(self, args, config, device=None):
@@ -129,7 +241,7 @@ class Diffusion(object):
         print(f"NUMBER OF BATCHES: {self.config.n_batchs}")
 
         #--Load Model--
-        self.model = ModelDDIM(config)
+        self.model = build_model(config)
 
         #--Nb Parameters
         self.nb_params = count_parameters(self.model)
@@ -167,17 +279,50 @@ class Diffusion(object):
 
         start_epoch, step = 0, 0
 
+        # --Validation loss + best checkpoint--
+        val_every = getattr(self.config.training, "val_every_steps", 1000)
+        val_tracker = ValLossTracker(test_dataset, self.num_timesteps, self.device,
+                                     draws=getattr(self.config.training, "val_draws", 8)) \
+            if (test_dataset is not None and val_every) else None
+        best_val, best_step, last_val_step = float("inf"), -1, 0
+        val_csv = os.path.join(self.args.log_path, "val_loss.csv")
+
         if self.args.resume_training:
             states = torch.load(os.path.join(self.args.log_path, "ckpt.pth"))
             self.model.load_state_dict(states[0])
 
             states[1]["param_groups"][0]["eps"] = self.config.optim.eps
             optimizer.load_state_dict(states[1])
-            start_epoch = states[2]
+            start_epoch = states[2]  # next epoch to run (saved as epoch + 1)
             step = states[3]
             if self.config.model.ema:
                 ema_helper.load_state_dict(states[4])
+            # LR scheduler + AMP scaler state (saved separately so ckpt.pth keeps
+            # the original [model, opt, epoch, step, ema] layout)
+            extra_path = os.path.join(self.args.log_path, "ckpt_extra.pth")
+            extra = torch.load(extra_path, map_location=self.device) if os.path.exists(extra_path) else None
+            if extra is not None and extra.get("step", step) == step:
+                scaler.load_state_dict(extra["grad_scaler"])
+                if self.config.optim.use_scheduler and extra.get("lr_scheduler") is not None:
+                    lr_scheduler.load_state_dict(extra["lr_scheduler"])
+            elif self.config.optim.use_scheduler:
+                # ckpt_extra missing or from a different step (e.g. a backup interrupted
+                # between the two files): rebuild the LR schedule by fast-forwarding it.
+                logging.warning(f"ckpt_extra.pth missing or not from step {step}; "
+                                f"fast-forwarding LR scheduler {step} steps")
+                import warnings
+                with warnings.catch_warnings():
+                    warnings.simplefilter("ignore")
+                    for _ in range(step):
+                        lr_scheduler.step()
+            if extra is not None and "best_val" in extra:
+                best_val, best_step = extra["best_val"], extra["best_step"]
+            last_val_step = step
+            logging.info(f"Resumed from epoch {start_epoch}, step {step}"
+                         + (f" (best val loss {best_val:.3f} at step {best_step})" if best_step >= 0 else ""))
         else:
+            if os.path.exists(val_csv):
+                os.remove(val_csv)
             # delete loss csv
             if os.path.exists(os.path.join(self.args.log_path, "loss.csv")):
                 os.remove(os.path.join(self.args.log_path, "loss.csv"))
@@ -197,6 +342,7 @@ class Diffusion(object):
                 f.close()
 
         epoch_tracker = -1
+        last_saved_step = step
 
         train_start_time = time.time()
         for epoch in range(start_epoch, self.config.training.n_epochs):
@@ -226,6 +372,10 @@ class Diffusion(object):
                 This helps to prevent the model from overfitting to specific parts of the input sequence.
                 '''
                 
+                # CFG: randomly replace covariates with their null token
+                if is_cfg(config):
+                    y = drop_conditions(y, p_each=config.cfg.p_drop_each, p_all=config.cfg.p_drop_all)
+
                 # Loss is computed under autocast env
                 loss, avg = loss_registry[config.model.type](self.model, x, t, e, b, y)
 
@@ -291,27 +441,11 @@ class Diffusion(object):
                     csv_info.append("%.10f" % optimizer.param_groups[0]['lr'])
 
 
-                    # save csv
-                    with open(os.path.join(self.args.log_path, "loss.csv"), "a") as f:
-                        w = csv.writer(f)
-                        w.writerow(csv_info)
-                        f.close()
+                    # save csv (retries on Drive hiccups instead of crashing)
+                    append_csv_row(os.path.join(self.args.log_path, "loss.csv"), csv_info)
 
                 if self.config.model.ema:
                     ema_helper.update(self.model)
-
-                if step % self.config.training.snapshot_freq == 0 or epoch >= self.config.training.n_epochs - 1:
-                    states = [
-                        self.model.state_dict(),
-                        optimizer.state_dict(),
-                        epoch,
-                        step,
-                    ]
-                    if self.config.model.ema:
-                        states.append(ema_helper.state_dict())
-
-                    torch.save(states, os.path.join(self.args.log_path, "ckpt.pth"))
-                    print("Saved checkpoint at step {}".format(step) + "at path" + self.args.log_path + "ckpt_{}.pth".format(step))
 
                 data_start = time.time()
 
@@ -323,9 +457,57 @@ class Diffusion(object):
                 elif self.config.optim.use_scheduler:
                     lr_scheduler.step()
 
+            # Validation loss (end of epoch, every `val_every` steps) -> best checkpoint
+            if val_tracker is not None and (step - last_val_step >= val_every
+                                            or epoch >= self.config.training.n_epochs - 1):
+                last_val_step = step
+                vl = val_tracker(self.model, self.betas, ema_helper)
+                improved = vl < best_val
+                if improved:
+                    best_val, best_step = vl, step
+                    best_states = [self.model.state_dict(), None, epoch + 1, step]
+                    if self.config.model.ema:
+                        best_states.append(ema_helper.state_dict())
+                    save_atomic(best_states, os.path.join(self.args.log_path, "ckpt_best.pth"))
+                new_file = not os.path.exists(val_csv)
+                append_csv_row(val_csv, ["epoch", "step", "val_loss", "best_val", "best_step"]) if new_file else None
+                append_csv_row(val_csv, [epoch, step, f"{vl:.4f}", f"{best_val:.4f}", best_step])
+                logging.info(f"val loss {vl:.3f} at step {step}" + ("  [new best]" if improved
+                             else f"  (best {best_val:.3f} at step {best_step})"))
+
+            # Checkpoint at the END of an epoch (after the LR scheduler has stepped), at most
+            # every `snapshot_freq` steps, and always after the final epoch. Storing
+            # `epoch + 1` means a resumed run continues exactly where this one stopped,
+            # so the OneCycle schedule is never stepped past its end.
+            if step - last_saved_step >= self.config.training.snapshot_freq or epoch >= self.config.training.n_epochs - 1:
+                states = [
+                    self.model.state_dict(),
+                    optimizer.state_dict(),
+                    epoch + 1,
+                    step,
+                ]
+                if self.config.model.ema:
+                    states.append(ema_helper.state_dict())
+
+                save_atomic(states, os.path.join(self.args.log_path, "ckpt.pth"))
+                save_atomic({"step": step, "best_val": best_val, "best_step": best_step,
+                             "grad_scaler": scaler.state_dict(),
+                             "lr_scheduler": lr_scheduler.state_dict() if self.config.optim.use_scheduler else None},
+                            os.path.join(self.args.log_path, "ckpt_extra.pth"))
+                last_saved_step = step
+                print(f"Saved checkpoint after epoch {epoch}, step {step} at {self.args.log_path}/ckpt.pth")
+                backup = getattr(self.args, "backup_mgr", None)
+                if backup is not None:
+                    backup.maybe_backup(self.args.log_path, step)
+
             # Compute metrics
             if epoch % self.config.training.metrics_step == 0 and epoch>0:
                 self.checkpoints_metrics(epoch, train_loader)
+
+        # make sure the final checkpoint is off the machine before sampling starts
+        backup = getattr(self.args, "backup_mgr", None)
+        if backup is not None:
+            backup.flush(self.args.log_path)
 
     def checkpoints_metrics(self, epoch, train_loader):
         """ 
@@ -464,8 +646,8 @@ class Diffusion(object):
     def sample(self):
         
         if self.model is None:
-            if self.config.model.model == "ddim":
-                self.model = ModelDDIM(self.config)
+            if self.config.model.model in ("ddim", "ddim_cfg"):
+                self.model = build_model(self.config)
                 # To GPU
                 self.model = self.model.to(self.device)
 
@@ -473,7 +655,13 @@ class Diffusion(object):
 
         # loading last checkpoints if no pretraining
         if not self.args.use_pretrained:
-            if getattr(self.config.sampling, "ckpt_id", None) is None:
+            best_path = os.path.join(self.args.log_path, "ckpt_best.pth")
+            if getattr(self.config.sampling, "ckpt_id", None) is None and \
+                    getattr(self.config.sampling, "use_best", False) and os.path.exists(best_path):
+                states = torch.load(best_path, map_location=self.device)
+                print(f"Loaded BEST-validation checkpoint ckpt_best.pth (step {states[3]})")
+                logging.info(f"Sampling from best-validation checkpoint (step {states[3]})")
+            elif getattr(self.config.sampling, "ckpt_id", None) is None:
                 states = torch.load(os.path.join(self.args.log_path, "ckpt.pth"),
                                     map_location=self.device)
                 print("Loaded checkpoint ckpt.pth")
@@ -745,7 +933,10 @@ class Diffusion(object):
     def sample_image(self, x, model, last=True, y=None):
         """
         Global function for generation.
+        For the CFG model, guidance weights come from config.cfg.guidance.
         """
+        if is_cfg(self.config):
+            model = CFGWrapper(model, guidance_weights(self.config))
         if self.args.sample_type == "generalized":
             # uniform skip
             if self.args.skip_type == "uniform":
@@ -784,7 +975,7 @@ class Diffusion(object):
             from src.generation.ddim.functions.denoising import ddpm_steps
 
             # DDPM STEPS
-            x = ddpm_steps(x, seq, model, self.betas)
+            x = ddpm_steps(x, seq, model, self.betas, y=y)
         else:
             raise NotImplementedError
 
@@ -803,8 +994,8 @@ class Diffusion(object):
         """
         # Load architecture
         if self.model is None:
-            if self.config.model.model == "ddim":
-                self.model = ModelDDIM(self.config)
+            if self.config.model.model in ("ddim", "ddim_cfg"):
+                self.model = build_model(self.config)
                 self.model = self.model.to(self.device) # To GPU
 
         start_time = time.time()
@@ -915,8 +1106,8 @@ class Diffusion(object):
         """
         # Load architecture
         if self.model is None:
-            if self.config.model.model == "ddim":
-                self.model = ModelDDIM(self.config)
+            if self.config.model.model in ("ddim", "ddim_cfg"):
+                self.model = build_model(self.config)
                 self.model = self.model.to(self.device) # To GPU
 
         

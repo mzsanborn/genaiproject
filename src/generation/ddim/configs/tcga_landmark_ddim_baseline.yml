@@ -1,10 +1,12 @@
 data:
-    dataset: "tcga_landmark" 
+    dataset: "tcga_landmark"
+    conditioning: "tissue" # baseline: one-hot tissue (original label scheme)
+    eval_split: "val" # held-out split loaded alongside train (val|test)
     dataset_frechet: "tcga"
     landmark: True
     image_size: 978 # size of genes vector 
     num_classes: 24 # number of conditioning classes
-    scaler_type: "maxabs" # standard/minmax/quantile/robust/none
+    scaler_type: "standard" # per-gene z-score (fit on train). Was "maxabs": real-data spread (0.09) tiny vs diffusion noise (1.0); only end-of-schedule checkpoints sampled well, with heavy memorisation. Options: standard/minmax/robust/maxabs
     n_quantiles: 1000
     logit_transform: false # None
     num_workers: 4 
@@ -43,14 +45,17 @@ training:
     batch_size: 2048 
     n_epochs: 15000 
     n_iters: 5000000 # never used
-    snapshot_freq: 50000 # saving of weights
+    snapshot_freq: 2000 # saving of weights (steps); frequent so Colab disconnects lose little
     validation_freq: 2000 # never used in our case
     metrics_step: 30000 # intervals to compute metrics during training
+    val_every_steps: 1000 # validation loss (val split, fixed noise, EMA weights) every N steps; best -> ckpt_best.pth
+    val_draws: 8 # noise/timestep draws per validation sample
 
 sampling:
     batch_size: 2048 
     total_samples: 8200
-    compute_metrics: False
+    compute_metrics: True
+    use_best: False # True = sample from ckpt_best.pth (lowest val loss). OFF: mid-training checkpoints sample badly (std ~0.6 vs real 0.09) despite lower val loss; only the end-of-schedule checkpoint samples well
 
 optim:
     weight_decay: 0.000
