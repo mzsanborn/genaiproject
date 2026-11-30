@@ -1,0 +1,79 @@
+data:
+    dataset: "tcga_landmark"
+    conditioning: "tissue"
+    eval_split: "val"
+    dataset_frechet: "tcga"
+    landmark: True
+    image_size: 978
+    num_classes: 24
+    scaler_type: "standard"
+    n_quantiles: 1000
+    logit_transform: false
+    num_workers: 4
+    persistent_workers: True
+    nb_nn: 10
+
+tissue_cfg:
+    enabled: True
+    p_drop: 0.1        # probability of zeroing out tissue one-hot vector during training
+    guidance: 1.5      # CFG guidance scale during sampling (1.0 = conditional, 0.0 = all-zero null)
+
+model:
+    precision: "single"
+    parallel: False
+    type: "simple"
+    model: "ddim"
+    dropout: 0.1
+    dim_t: 1
+    d_layers: [
+    4096,
+    4096
+    ]
+    var_type: fixedlarge
+    ema_rate: 0.999
+    ema: True
+    with_attn: False
+    is_y_cond: True
+    use_y_emb: False   # pass one-hot / zeroed null vector directly into ResLinear
+    dim_y_emb: 2
+    is_time_embed: False
+    num_res_blocks: 0
+    attn_resolutions: []
+
+diffusion:
+    beta_schedule: quad
+    beta_start: 0.0001
+    beta_end: 0.02
+    num_diffusion_timesteps: 1000
+
+training:
+    batch_size: 2048
+    n_epochs: 15000
+    n_iters: 5000000
+    snapshot_freq: 2000
+    validation_freq: 2000
+    metrics_step: 30000
+    val_every_steps: 1000
+    val_draws: 8
+
+sampling:
+    batch_size: 2048
+    total_samples: 8200
+    compute_metrics: True
+    use_best: False
+
+optim:
+    weight_decay: 0.000
+    optimizer: "Adam"
+    lr: 0.001416
+    beta1: 0.9
+    amsgrad: false
+    eps: 0.00000001
+    use_scheduler: True
+    scheduler: "OneCycle"
+    scheduler_step_size: 500
+    scheduler_gamma: 0.9
+    use_warmup: False
+    scheduler_warmup: "UntunedExponentialWarmup"
+    warmup_period: 1000
+    warmup_last_step: 2500
