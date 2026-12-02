@@ -22,6 +22,9 @@ Script: [`gene_discovery.py`](../gene_discovery.py). Data: [`results/gene_discov
    both models. **Only partly explained by tumour subtype and collection site:** after adjusting
    for PAM50 subtype and tissue source site, 194 of the 228 remain significant, with effects about
    40% smaller ([subtype and site check](#subtype-and-site-check-brca-black-vs-white)).
+   **But it does not replicate in two independent (non-TCGA) cohorts** (Spearman 0.12 and 0.25,
+   against 0.8–0.9 expected), so it is robust within TCGA only
+   ([independent cohorts](#independent-cohorts-the-tcga-brca-race-signature-does-not-replicate)).
 5. **Race-only guidance (w = 2) changes nothing substantive**: same agreement with real data,
    more "flagged" genes.
 6. **A CFG model that also conditions on tumour subtype (`cfg_B_subtype`) separates race from
@@ -206,6 +209,55 @@ Effects are in SD units. AURKB and CDC25B are among the 228 robust genes.
   in TCGA after subtype adjustment, and in held-out patients, the difference is gone.
 * So the literature check supports "the model reproduces published TCGA findings", but the landmark
   gene set is too small to test the independent race signatures.
+
+## Independent cohorts: the TCGA BRCA race signature does not replicate
+
+Two public breast-tumour cohorts with self-reported race, from GEO (`external_validation.py`;
+results in `external_GSE78958/`):
+
+| | GSE78958 | GSE37751 |
+|---|---|---|
+| Patients | 96 African American, 304 European American | 30 African American, 31 European American |
+| Tissue | laser-microdissected tumour epithelium | bulk tumour |
+| Platform | Affymetrix U133A 2.0 (959 of 978 landmarks) | Affymetrix HuGene 1.0 ST (936) |
+| Adjustment | PAM50 subtype | ER status (no PAM50 given) |
+
+Spearman across landmark genes between race effects (Black / African American vs White / European
+American):
+
+| TCGA source | GSE78958, unadjusted | GSE78958, subtype-adjusted | GSE37751, unadjusted | GSE37751, ER-adjusted |
+|---|---|---|---|---|
+| TCGA real, unadjusted | 0.12 | 0.07 | 0.25 | 0.24 |
+| TCGA real, subtype-adjusted | −0.08 | 0.01 | 0.01 | 0.01 |
+| `cfg_B` | 0.06 | 0.04 | 0.20 | 0.20 |
+| `cfg_B_subtype` | −0.12 | −0.02 | 0.02 | 0.02 |
+| **Expected if the effect were the same** (TCGA subsample of that size vs the rest of TCGA) | **0.92** (0.89–0.94) | | **0.82** (0.67–0.89) | |
+
+Checks that the pipeline works:
+* **Basal-like vs luminal A differences agree at 0.91** between GSE78958 and TCGA. Gene mapping,
+  platform and processing are therefore not the problem.
+* The two GEO cohorts agree with each other only weakly (0.24).
+
+Of the 228 "robust" genes, 51% (GSE78958) and 59% (GSE37751) have the same direction, against 50%
+expected by chance. 11 are significant in the same direction in GSE78958.
+
+What this means:
+* **The BRCA Black vs White signature is robust within TCGA but does not carry over to other
+  cohorts.** Our "held-out" patients come from the same sites, protocols and batches as the training
+  patients, so that check could not detect a TCGA-specific signal.
+* The only part that transfers to the bulk cohort is the unadjusted effect (0.25), and it disappears
+  after subtype adjustment. This is consistent with subtype composition being the main shared
+  component.
+* Possible explanations, which these data cannot separate:
+  * TCGA site and batch effects. This fits the site-adjustment result above.
+  * Bulk vs microdissected tissue. Tumour purity and the stromal and immune fraction differ by race
+    in some reports, but the bulk cohort does not agree much better.
+  * Genuine differences between populations or cohorts. Self-reported race is a coarse proxy for
+    ancestry.
+* **Consequence for the project:** the models faithfully learn TCGA's race differences, including
+  any that are TCGA-specific. A gene-level claim would need replication outside TCGA, which for
+  this comparison fails. The defensible claim is about model fidelity to its training data, not
+  about biology.
 
 ## Race-only guidance (w = 2)
 

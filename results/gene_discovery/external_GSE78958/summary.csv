@@ -1,0 +1,13 @@
+external,compared_with,spearman
+unadjusted,tcga_real_sd,0.115
+unadjusted,tcga_real_adj_subtype_sd,-0.08
+unadjusted,tcga_heldout_sd,0.029
+unadjusted,cfg_B_sd,0.055
+unadjusted,cfg_B_subtype_sd,-0.12
+unadjusted,demographics_no_cfg_B_sd,0.056
+subtype-adjusted,tcga_real_sd,0.072
+subtype-adjusted,tcga_real_adj_subtype_sd,0.008
+subtype-adjusted,tcga_heldout_sd,0.02
+subtype-adjusted,cfg_B_sd,0.036
+subtype-adjusted,cfg_B_subtype_sd,-0.015
+subtype-adjusted,demographics_no_cfg_B_sd,0.046
