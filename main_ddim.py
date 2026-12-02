@@ -125,6 +125,10 @@ def parse_args_and_config():
                         help="Off-machine backup location (Drive folder under My Drive for "
                              "--backup_backend drive, or a directory for local). Empty = no backup.")
     parser.add_argument("--backup_backend", type=str, default="drive", choices=["drive", "local"])
+    parser.add_argument("--guidance", type=str, default="",
+                        help="Override sampling guidance. CFG model: a number w = joint CFG "
+                             "{'all': w}, or 'race=2,sex=1.5' = per-covariate weights. "
+                             "tissue_cfg model: a number = guidance scale. Empty = use the config.")
     parser.add_argument("--backup_every_min", type=float, default=20.0,
                         help="Upload the latest checkpoint at most this often (minutes).")
     args = parser.parse_args()
@@ -165,6 +169,21 @@ def parse_args_and_config():
         config['optim']['lr'] = float(best_params['lr'].item())
         config['model']['is_time_embed'] = bool(best_params['time_sinus_embed'].item())
     
+    # Guidance override (sampling only; training is unaffected)
+    if args.guidance:
+        g = args.guidance.strip()
+        if config.get('tissue_cfg', {}).get('enabled', False):
+            config['tissue_cfg']['guidance'] = float(g)
+        elif config['model']['model'] == 'ddim_cfg':
+            if '=' in g:
+                config['cfg']['guidance'] = {k.strip(): float(v) for k, v in
+                                             (kv.split('=') for kv in g.split(','))}
+            else:
+                config['cfg']['guidance'] = {'all': float(g)}
+        else:
+            raise ValueError("--guidance needs a ddim_cfg model or a config with tissue_cfg.enabled")
+        print(f"Sampling guidance override: {g}")
+
     new_config = dict2namespace(config)
 
     tb_path = os.path.join(args.exp, "tensorboard", args.doc) #TODO? No tensorboard pour l'instant
@@ -371,7 +390,11 @@ def main():
                         'aats':  [final_aats, final_aats_std],
                         'correlation_score':[final_corr, final_corr_std],
                          'frechet': [final_fd, final_fd_std] }
-    np.save(ARGS.log_path+'/dict_res_metrics_5runs.npy', dict_res_5runs)
+    # one metrics file per sample folder, so sampling a model at several guidance
+    # weights (different --image_folder) does not overwrite earlier results
+    img_name = os.path.basename(os.path.normpath(ARGS.image_folder))
+    suffix = '' if img_name == 'images' else f'_{img_name}'
+    np.save(f'{ARGS.log_path}/dict_res_metrics_5runs{suffix}.npy', dict_res_5runs)
 
     # Loss
     PATH_LOSS = f'{ARGS.log_path}/loss.csv'
@@ -385,6 +408,8 @@ def main():
     # Add keys
     d['model_folder_path'] = ARGS.log_path
     d['comment'] = 'Best params'
+    d['sample_folder'] = img_name
+    d['guidance_override'] = ARGS.guidance or 'config'
     d['correlation_score'] = [[final_corr, final_corr_std]]
     d['precision'] = [[final_prec, final_prec_std]] # metric mean + std
     d['recall'] = [[final_rec, final_rec_std]]

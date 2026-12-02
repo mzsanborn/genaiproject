@@ -35,6 +35,7 @@ BACKUP_ROOT=${BACKUP_ROOT:-genaiproject_backups_standard}   # folder under My Dr
 BACKUP_BACKEND=${BACKUP_BACKEND:-drive}
 BACKUP_EVERY_MIN=${BACKUP_EVERY_MIN:-20}
 TIMESTEPS=${TIMESTEPS:-100}   # DDIM sampling steps (100 used for all reported runs)
+GUIDANCE=${GUIDANCE:-}        # sampling guidance override; empty = config. See below.
 
 case "$WHICH" in
   baseline)            CONFIG=tcga_landmark_ddim_baseline.yml ;;  # tissue-conditioned replication
@@ -44,6 +45,18 @@ case "$WHICH" in
 
   *) echo "usage: $0 baseline|cfg|demographics_no_cfg|tissue_cfg [run_name]"; exit 1 ;;
 esac
+
+# Guidance: GUIDANCE=2 -> joint CFG with w=2 (cfg models) or guidance scale 2 (tissue_cfg);
+# GUIDANCE="race=2" or "race=2,sex=1.5" -> per-covariate CFG (cfg models only).
+# Samples + metrics then go to image_samples/images_g<GUIDANCE> and
+# logs/tcga/dict_res_metrics_5runs_images_g<GUIDANCE>.npy, so one trained model can be
+# sampled at several guidance values without overwriting. Re-running a FINISHED run
+# with GUIDANCE set skips training (it resumes at the end) and only samples.
+GUIDANCE_ARGS=()
+if [ -n "$GUIDANCE" ]; then
+  GUIDANCE_ARGS=(--guidance "$GUIDANCE" -i "images_g$(echo "$GUIDANCE" | tr '=,' '-_' | tr -d ' ')")
+  echo "Sampling with guidance $GUIDANCE -> ${GUIDANCE_ARGS[3]}"
+fi
 
 RESUME_FLAG="--resume_training"   # main_ddim.py falls back to a fresh start if no checkpoint exists
 if [ "${RESUME:-1}" = "0" ]; then
@@ -56,4 +69,4 @@ fi
 python main_ddim.py --config "$CONFIG" --with_best_params y \
     --exp "$EXP_ROOT/$NAME" --doc tcga --sample --fid \
     --timesteps "$TIMESTEPS" --eta 0 --ni --device "[0]" --device2 "cuda:0" $RESUME_FLAG \
-    --backup "$BACKUP_ROOT/$NAME" --backup_backend "$BACKUP_BACKEND" --backup_every_min "$BACKUP_EVERY_MIN"
+    --backup "$BACKUP_ROOT/$NAME" --backup_backend "$BACKUP_BACKEND" --backup_every_min "$BACKUP_EVERY_MIN"     "${GUIDANCE_ARGS[@]}"

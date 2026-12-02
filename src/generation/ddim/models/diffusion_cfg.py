@@ -112,19 +112,28 @@ class ModelDDIMCFG(nn.Module):
 class CFGWrapper(nn.Module):
     """
     Wraps a trained ModelDDIMCFG so it can be dropped into the existing samplers
-    (generalized_steps / ddpm_steps call model(x, t, y)).
+    (generalized_steps / ddpm_steps call model(x, t, y)). All forward passes of one
+    step are batched into a single call.
 
-    Given guidance weights {covariate: w}, the noise estimate is
+    Guidance weights (config cfg.guidance, or --guidance / GUIDANCE at launch):
 
-        eps = eps(x, y_base) + sum_k  w_k * ( eps(x, y_base + k) - eps(x, y_base) )
+      None / {}        plain conditional sampling: eps(x, y). No guidance.
 
-    where y_base is y with every guided covariate nulled, and "y_base + k" restores
-    only covariate k. Unguided covariates stay as given in y (i.e. are plain
-    conditioning). With a single guided covariate this is standard CFG:
-    eps_uncond + w * (eps_cond - eps_uncond); w = 1 is ordinary conditional
-    sampling, w = 0 ignores that covariate, w > 1 exaggerates it.
+      {"all": w}       JOINT (standard) CFG on all four covariates together:
+                           eps = eps(x, null) + w * (eps(x, y) - eps(x, null))
+                       w = 1 is plain conditional sampling, w = 0 unconditional,
+                       w > 1 exaggerates the full condition.
 
-    All forward passes are batched into one call.
+      {cov: w, ...}    PER-COVARIATE guidance on the listed covariates; the others
+                       stay as given in y (plain conditioning). With y_base = y with
+                       the listed covariates nulled and "y_base + k" = only k restored:
+                           eps = eps(y_base) + sum_k w_k * (eps(y_base + k) - eps(y_base))
+                       One listed covariate is standard CFG on that covariate, e.g.
+                       {"race": 2.0}: eps(no race) + 2 * (eps(with race) - eps(no race)),
+                       keeping cancer/sex/age. With SEVERAL listed covariates the terms
+                       are summed as if their effects were independent, so even all
+                       weights = 1 is NOT plain conditional sampling. Use {"all": w}
+                       for joint guidance.
     """
     def __init__(self, model, weights: dict):
         super().__init__()
@@ -132,12 +141,19 @@ class CFGWrapper(nn.Module):
         self.model = model
         self.weights = {k: float(v) for k, v in (weights or {}).items()}
         for k in self.weights:
-            assert k in COLS, f"unknown covariate {k}"
+            assert k == "all" or k in COLS, f"unknown covariate {k} (use cancer/sex/race/age or 'all')"
+        assert "all" not in self.weights or len(self.weights) == 1,             "'all' (joint guidance) cannot be combined with per-covariate weights"
         self._null_out = null_out
 
     def forward(self, x, t, y):
         if not self.weights:
             return self.model(x, t, y)
+        if "all" in self.weights:  # joint CFG
+            w = self.weights["all"]
+            y_null = self._null_out(y, list(COLS))
+            eps = self.model(x.repeat(2, 1), t.repeat(2), torch.cat([y_null, y], dim=0))
+            eps_u, eps_c = eps.view(2, x.shape[0], -1)
+            return eps_u + w * (eps_c - eps_u)
         names = list(self.weights)
         y_base = self._null_out(y, names)
         ys = [y_base]

@@ -42,8 +42,8 @@ cfg:
     dim_sex: 4
     dim_race: 8
     dim_age: 8
-    # Guidance weights used when sampling.
-    # null = plain conditional sampling (equivalent to weight 1 on everything).
+    # Must stay null: this model was trained without condition dropout, so it never
+    # learned the null tokens that guidance needs. null = plain conditional sampling.
     guidance: null
 
 diffusion:

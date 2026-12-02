@@ -177,7 +177,11 @@ def build_model(config):
 
 
 def guidance_weights(config):
-    """{covariate: weight} from config.cfg.guidance (None / missing = plain conditional)."""
+    """
+    Guidance weights from config.cfg.guidance (None / missing = plain conditional):
+    {"all": w} for joint CFG on all covariates, or {covariate: w, ...} per covariate.
+    See CFGWrapper for exactly what each means.
+    """
     g = getattr(getattr(config, "cfg", None), "guidance", None)
     if g is None:
         return {}
@@ -976,6 +980,11 @@ class Diffusion(object):
         """
         if is_cfg(self.config):
             model = CFGWrapper(model, guidance_weights(self.config))
+        else:
+            # tissue-conditioned model trained with label dropout (tissue_cfg mode)
+            tcfg_enabled, _, tcfg_guidance = tissue_cfg_settings(self.config)
+            if tcfg_enabled and tcfg_guidance is not None and tcfg_guidance != 1.0 and y is not None:
+                model = TissueCFGWrapper(model, tcfg_guidance)
         if self.args.sample_type == "generalized":
             # uniform skip
             if self.args.skip_type == "uniform":
