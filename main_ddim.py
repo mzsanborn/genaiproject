@@ -125,6 +125,11 @@ def parse_args_and_config():
                         help="Off-machine backup location (Drive folder under My Drive for "
                              "--backup_backend drive, or a directory for local). Empty = no backup.")
     parser.add_argument("--backup_backend", type=str, default="drive", choices=["drive", "local"])
+    parser.add_argument("--set", action="append", default=[], metavar="SECTION.KEY=VALUE",
+                        help="Override a config value after the best-params are applied, e.g. "
+                             "--set model.dropout=0.3 --set model.d_layers=[1024,1024] "
+                             "--set optim.optimizer=AdamW --set optim.weight_decay=0.01 "
+                             "--set training.n_epochs=2500. Repeatable; values are parsed as YAML.")
     parser.add_argument("--guidance", type=str, default="",
                         help="Override sampling guidance. CFG model: a number w = joint CFG "
                              "{'all': w}, or 'race=2,sex=1.5' = per-covariate weights. "
@@ -169,6 +174,14 @@ def parse_args_and_config():
         config['optim']['lr'] = float(best_params['lr'].item())
         config['model']['is_time_embed'] = bool(best_params['time_sinus_embed'].item())
     
+    # Generic overrides (applied AFTER --with_best_params, so they win)
+    for kv in args.set:
+        key, _, val = kv.partition('=')
+        section, _, name = key.strip().partition('.')
+        assert section in config and name and _, f"--set expects SECTION.KEY=VALUE, got {kv!r}"
+        config[section][name] = yaml.safe_load(val)
+        print(f"config override: {section}.{name} = {config[section][name]!r}")
+
     # Guidance override (sampling only; training is unaffected)
     if args.guidance:
         g = args.guidance.strip()

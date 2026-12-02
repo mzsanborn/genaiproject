@@ -36,6 +36,7 @@ BACKUP_BACKEND=${BACKUP_BACKEND:-drive}
 BACKUP_EVERY_MIN=${BACKUP_EVERY_MIN:-20}
 TIMESTEPS=${TIMESTEPS:-100}   # DDIM sampling steps (100 used for all reported runs)
 GUIDANCE=${GUIDANCE:-}        # sampling guidance override; empty = config. See below.
+SET=${SET:-}                  # config overrides, space-separated SECTION.KEY=VALUE (see main_ddim.py --set)
 
 case "$WHICH" in
   baseline)            CONFIG=tcga_landmark_ddim_baseline.yml ;;  # tissue-conditioned replication
@@ -52,6 +53,9 @@ esac
 # logs/tcga/dict_res_metrics_5runs_images_g<GUIDANCE>.npy, so one trained model can be
 # sampled at several guidance values without overwriting. Re-running a FINISHED run
 # with GUIDANCE set skips training (it resumes at the end) and only samples.
+SET_ARGS=()
+for kv in $SET; do SET_ARGS+=(--set "$kv"); done
+[ -n "$SET" ] && echo "Config overrides: $SET"
 GUIDANCE_ARGS=()
 if [ -n "$GUIDANCE" ]; then
   GUIDANCE_ARGS=(--guidance "$GUIDANCE" -i "images_g$(echo "$GUIDANCE" | tr '=,' '-_' | tr -d ' ')")
@@ -69,4 +73,4 @@ fi
 python main_ddim.py --config "$CONFIG" --with_best_params y \
     --exp "$EXP_ROOT/$NAME" --doc tcga --sample --fid \
     --timesteps "$TIMESTEPS" --eta 0 --ni --device "[0]" --device2 "cuda:0" $RESUME_FLAG \
-    --backup "$BACKUP_ROOT/$NAME" --backup_backend "$BACKUP_BACKEND" --backup_every_min "$BACKUP_EVERY_MIN"     "${GUIDANCE_ARGS[@]}"
+    --backup "$BACKUP_ROOT/$NAME" --backup_backend "$BACKUP_BACKEND" --backup_every_min "$BACKUP_EVERY_MIN"     "${GUIDANCE_ARGS[@]}" "${SET_ARGS[@]}"

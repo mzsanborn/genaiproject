@@ -68,15 +68,30 @@ class DriveApiBackend:
     def _q(s):
         return s.replace("\\", "\\\\").replace("'", "\\'")
 
+    SHORTCUT = "application/vnd.google-apps.shortcut"
+
     def _children(self, parent, name, folder=None):
         q = f"'{parent}' in parents and name = '{self._q(name)}' and trashed = false"
-        if folder is True:
-            q += f" and mimeType = '{self.FOLDER}'"
+        if folder is True:  # folders, and shortcuts (e.g. to a folder shared from another account)
+            q += f" and (mimeType = '{self.FOLDER}' or mimeType = '{self.SHORTCUT}')"
         elif folder is False:
-            q += f" and mimeType != '{self.FOLDER}'"
-        res = self.svc.files().list(q=q, spaces="drive", orderBy="modifiedTime desc",
-                                    fields="files(id, name, modifiedTime, createdTime, size)").execute()
-        return res.get("files", [])
+            q += f" and mimeType != '{self.FOLDER}' and mimeType != '{self.SHORTCUT}'"
+        res = self.svc.files().list(
+            q=q, spaces="drive", orderBy="modifiedTime desc",
+            supportsAllDrives=True, includeItemsFromAllDrives=True,
+            fields="files(id, name, mimeType, modifiedTime, createdTime, size, shortcutDetails)").execute()
+        files = res.get("files", [])
+        if folder is True:  # resolve shortcuts to the folder they point at; drop shortcuts to files
+            out = []
+            for f in files:
+                if f.get("mimeType") == self.SHORTCUT:
+                    det = f.get("shortcutDetails", {})
+                    if det.get("targetMimeType") != self.FOLDER:
+                        continue
+                    f = dict(f, id=det["targetId"])
+                out.append(f)
+            files = out
+        return files
 
     def _oldest_folder(self, parent, name):
         found = sorted(self._children(parent, name, folder=True), key=lambda f: f.get("createdTime", ""))
