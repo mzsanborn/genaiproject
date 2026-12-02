@@ -155,6 +155,101 @@ class AttnBlock(nn.Module):
 
         return x+h_
 
+
+# ----------------------------------------------------------------------------------------------
+# Optional improvements (off by default; the original Lacan et al. design is unchanged):
+#   model.time_embed = "film"  : sinusoidal noise-level embedding (model.temb_dim, default 128)
+#                                -> MLP -> per-block FiLM scale/shift of the hidden units.
+#                                The original design passes t/1000 as ONE extra input next to the
+#                                978 genes and layer-normalises it together with them.
+#   model.prediction = "x0"/"v": the network outputs the clean profile x0 or v = sqrt(abar)*eps -
+#                                sqrt(1-abar)*x0 and is trained on that target; forward() still
+#                                returns a NOISE estimate, so samplers / CFG / evaluation are
+#                                unchanged. Errors at high noise are no longer amplified by
+#                                1/sqrt(abar) (~37x) when converting to the clean profile.
+# ----------------------------------------------------------------------------------------------
+class TimeEmbedding(nn.Module):
+    def __init__(self, dim=128, out_dim=256):
+        super().__init__()
+        self.dim = dim
+        self.mlp = nn.Sequential(nn.Linear(dim, out_dim), nn.SiLU(), nn.Linear(out_dim, out_dim))
+
+    def forward(self, t):
+        return self.mlp(get_timestep_embedding(t, self.dim))
+
+
+class ResLinearFiLM(nn.Module):
+    """Residual MLP block: LayerNorm -> [concat conditioning] -> Linear -> LayerNorm -> FiLM(t) -> SiLU
+    -> Dropout, twice, plus a skip connection. FiLM layers start at zero (identity)."""
+    def __init__(self, in_channels, out_channels, temb_dim, cond_dim=0, dropout=0.1):
+        super().__init__()
+        self.norm_in = nn.LayerNorm(in_channels)
+        self.w1 = nn.Linear(in_channels + cond_dim, out_channels)
+        self.norm1 = nn.LayerNorm(out_channels)
+        self.w2 = nn.Linear(out_channels + cond_dim, out_channels)
+        self.norm2 = nn.LayerNorm(out_channels)
+        self.film1 = nn.Linear(temb_dim, 2 * out_channels)
+        self.film2 = nn.Linear(temb_dim, 2 * out_channels)
+        for f in (self.film1, self.film2):
+            nn.init.zeros_(f.weight); nn.init.zeros_(f.bias)
+        self.drop = nn.Dropout(dropout)
+        self.skip = nn.Identity() if in_channels == out_channels else nn.Linear(in_channels, out_channels)
+
+    def forward(self, x, temb, c=None):
+        cat = (lambda h: torch.cat([h, c], dim=1)) if c is not None else (lambda h: h)
+        h = self.norm1(self.w1(cat(self.norm_in(x))))
+        scale, shift = self.film1(temb).chunk(2, dim=1)
+        h = self.drop(nonlinearity(h * (1 + scale) + shift))
+        h = self.norm2(self.w2(cat(h)))
+        scale, shift = self.film2(temb).chunk(2, dim=1)
+        h = self.drop(nonlinearity(h * (1 + scale) + shift))
+        return self.skip(x) + h
+
+
+def setup_options(module, config):
+    """Read the optional settings onto a model and register what they need."""
+    m = config.model
+    module.time_embed = getattr(m, "time_embed", "scalar")
+    module.temb_dim = int(getattr(m, "temb_dim", 128))
+    module.prediction = getattr(m, "prediction", "eps")
+    assert module.time_embed in ("scalar", "film"), module.time_embed
+    assert module.prediction in ("eps", "x0", "v"), module.prediction
+    if module.time_embed == "film":
+        module.time_mlp = TimeEmbedding(module.temb_dim, 2 * module.temb_dim)
+    if module.prediction != "eps":
+        from src.generation.ddim.runners.diffusion import get_beta_schedule
+        betas = torch.from_numpy(get_beta_schedule(
+            config.diffusion.beta_schedule, beta_start=config.diffusion.beta_start,
+            beta_end=config.diffusion.beta_end,
+            num_diffusion_timesteps=config.diffusion.num_diffusion_timesteps)).float()
+        module.register_buffer("abar", (1 - betas).cumprod(0), persistent=False)
+
+
+def film_blocks(d_layers, resolution, temb_dim, cond_dim, dropout):
+    return nn.ModuleList([
+        ResLinearFiLM(d_layers[i - 1] if i else resolution, d_layers[i], 2 * temb_dim, cond_dim, dropout)
+        for i in range(len(d_layers))])
+
+
+def raw_to_eps(module, raw, x, t):
+    """Convert the network output (per module.prediction) into a noise estimate (float32)."""
+    if module.prediction == "eps":
+        return raw
+    a = module.abar.index_select(0, t.long().clamp(0, len(module.abar) - 1)).view(-1, 1)
+    raw, x = raw.float(), x.float()
+    if module.prediction == "x0":
+        return (x - a.sqrt() * raw) / (1 - a).sqrt()
+    return a.sqrt() * raw + (1 - a).sqrt() * x          # v-prediction
+
+
+def prediction_target(prediction, x0, e, a):
+    """Training target in the network's own output space."""
+    if prediction == "x0":
+        return x0
+    if prediction == "v":
+        return a.sqrt() * e - (1 - a).sqrt() * x0
+    return e
+
 class ModelDDIM(nn.Module):
     def __init__(self, config):
         super().__init__()
@@ -202,7 +297,12 @@ class ModelDDIM(nn.Module):
         else:
             y_num_classes_temp = 0
 
-        self.mid = nn.ModuleList(
+        setup_options(self, config)
+        if self.time_embed == "film":
+            self.mid = film_blocks(self.d_layers, self.resolution, self.temb_dim,
+                                   y_num_classes_temp, dropout)
+        else:
+            self.mid = nn.ModuleList(
             [
                 ResLinear(
                     in_channels=self.d_layers[i - 1] if i else self.resolution, 
@@ -223,9 +323,11 @@ class ModelDDIM(nn.Module):
         self.lin_out = torch.nn.Linear(self.d_layers[-1], self.resolution)
 
 
-    def forward(self, x, t, y=None):
+    def forward(self, x, t, y=None, return_raw=False):
         # timestep embedding
-        if self.is_time_embed:
+        if self.time_embed == "film":
+            temb = nonlinearity(self.time_mlp(t))
+        elif self.is_time_embed:
             temb = get_timestep_embedding(t, self.temb_ch) 
             temb = self.temb_dense[0](temb)
             temb = nonlinearity(temb)
@@ -254,4 +356,4 @@ class ModelDDIM(nn.Module):
         h = nonlinearity(h)
         h = self.lin_out(h)
 
-        return h
+        return h if return_raw else raw_to_eps(self, h, x, t)

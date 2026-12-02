@@ -25,17 +25,26 @@ def noise_estimation_loss(model,
 
     # Runs the forward pass with autocasting.
     # Loss is computed under autocast env
+    # model.prediction = "x0" / "v": train on that target in the network's own output space
+    # (see models/diffusion_ddim.py); default "eps" is the original noise-prediction loss.
+    net = getattr(model, "module", model)
+    prediction = getattr(net, "prediction", "eps")
     with autocast():
-        output = model(x, t, y) # predicting noise
+        if prediction == "eps":
+            output, target = model(x, t, y), e   # predicting noise
+        else:
+            from src.generation.ddim.models.diffusion_ddim import prediction_target
+            output = model(x, t, y, return_raw=True).float()
+            target = prediction_target(prediction, x0, e, a)
 
         if keepdim:
             # Returns the individual losses for each sample in the batch
-            loss = (e - output).square().sum(dim=(1))
+            loss = (target - output).square().sum(dim=(1))
             avg = []
         else:
             # Average loss across the entire batch
-            avg = (e - output).abs().mean(dim=(1)).mean(dim=0)
-            loss = (e - output).square().sum(dim=(1)).mean(dim=0)  
+            avg = (target - output).abs().mean(dim=(1)).mean(dim=0)
+            loss = (target - output).square().sum(dim=(1)).mean(dim=0)  
     
     return loss, avg
 

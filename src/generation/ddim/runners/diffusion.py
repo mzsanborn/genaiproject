@@ -153,9 +153,14 @@ class ValLossTracker:
                 e = self.e[d, i:i + bs].to(self.device)
                 a = a_bar.index_select(0, t).view(-1, 1)
                 xt = x0 * a.sqrt() + e * (1.0 - a).sqrt()
+                prediction = getattr(net, "prediction", "eps")
                 with autocast():
-                    out = net(xt, t.float(), y)
-                total += (e - out.float()).square().sum(dim=1).sum().item()
+                    if prediction == "eps":
+                        out, target = net(xt, t.float(), y), e
+                    else:  # x0 / v models: measure their own training objective
+                        from src.generation.ddim.models.diffusion_ddim import prediction_target
+                        out, target = net(xt, t.float(), y, return_raw=True), prediction_target(prediction, x0, e, a)
+                total += (target - out.float()).square().sum(dim=1).sum().item()
                 count += len(x0)
         if saved is not None:
             net.load_state_dict(saved)

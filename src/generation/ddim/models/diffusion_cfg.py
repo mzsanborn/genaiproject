@@ -17,7 +17,8 @@ import torch
 import torch.nn as nn
 
 from src.generation.ddim.models.diffusion_ddim import (ResLinear, Normalize, nonlinearity,
-                                                       get_timestep_embedding)
+                                                       get_timestep_embedding, setup_options,
+                                                       film_blocks, raw_to_eps)
 from src.generation.ddim.covariates import N_CANCER, N_SEX, N_RACE, COLS
 
 
@@ -75,22 +76,28 @@ class ModelDDIMCFG(nn.Module):
                 nn.Linear(self.temb_ch, self.dim_t),
             ])
 
-        self.mid = nn.ModuleList([
-            ResLinear(
-                in_channels=self.d_layers[i - 1] if i else self.resolution,
-                out_channels=self.d_layers[i],
-                temb_channels=self.temb_ch,
-                dropout=dropout,
-                num_classes=cond_dim,
-                float_precision=m.precision,
-            )
-            for i in range(len(self.d_layers))
-        ])
+        setup_options(self, config)
+        if self.time_embed == "film":
+            self.mid = film_blocks(self.d_layers, self.resolution, self.temb_dim, cond_dim, dropout)
+        else:
+            self.mid = nn.ModuleList([
+                ResLinear(
+                    in_channels=self.d_layers[i - 1] if i else self.resolution,
+                    out_channels=self.d_layers[i],
+                    temb_channels=self.temb_ch,
+                    dropout=dropout,
+                    num_classes=cond_dim,
+                    float_precision=m.precision,
+                )
+                for i in range(len(self.d_layers))
+            ])
         self.norm_out = Normalize(self.d_layers[-1])
         self.lin_out = nn.Linear(self.d_layers[-1], self.resolution)
 
-    def forward(self, x, t, y):
-        if self.is_time_embed:
+    def forward(self, x, t, y, return_raw=False):
+        if self.time_embed == "film":
+            temb = nonlinearity(self.time_mlp(t))
+        elif self.is_time_embed:
             temb = get_timestep_embedding(t, self.temb_ch)
             temb = self.temb_dense[0](temb)
             temb = nonlinearity(temb)
@@ -106,7 +113,8 @@ class ModelDDIMCFG(nn.Module):
 
         h = self.norm_out(h)
         h = nonlinearity(h)
-        return self.lin_out(h)
+        h = self.lin_out(h)
+        return h if return_raw else raw_to_eps(self, h, x, t)
 
 
 class CFGWrapper(nn.Module):
