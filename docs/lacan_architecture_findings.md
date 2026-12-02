@@ -21,8 +21,8 @@ scaling), that architecture has four problems:
    models are worse than predicting the mean profile at high noise, and that the excess spread is
    locked in during the first ~30% of the sampling trajectory.
 4. **Samples remain far from real data and least faithful for minority groups.** Even the best
-   final checkpoints are ~7× the real-vs-real Fréchet floor overall, and 2–9× worse for Black and
-   Asian patients than for White patients (up to ~10× for Asian patients).
+   final checkpoints are ~7× the real-vs-real Fréchet floor overall, and about 2–10× worse for Black and
+   Asian patients than for White patients.
 
 We therefore keep the original architecture **unchanged as the replication baseline**, and add the
 standard remedies from the diffusion literature as options: a sinusoidal noise-level embedding
