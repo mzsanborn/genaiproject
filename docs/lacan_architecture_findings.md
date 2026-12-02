@@ -220,9 +220,13 @@ What this shows:
   own objective). With x0 and v prediction the best validation loss is at or near the end of
   training, so the overfitting of Findings 1–2 does not appear within 10,000 steps.
 
-Caveats: one run per configuration (no seed replicates), 10,000 steps only, and the per-group
-comparison with `baseline_standard` mixes architecture and conditioning (tissue-only vs
-demographics). The Stage B runs below separate these.
+Seed replicates (added 2026-12-02, three seeds each): FiLM + v has Fréchet 20.2 ± 1.5 and copy
+share 1.2% ± 0.2; scalar + x0 has Fréchet 16.3 ± 0.7 and copy share 16.5% ± 0.3. The trade-off is
+stable across seeds ([overnight report](overnight_report_2026-12-02.md#3-seed-replicates-finding-6-error-bars)).
+
+Caveats: 10,000 steps only, and the per-group comparison with `baseline_standard` mixes
+architecture and conditioning (tissue-only vs demographics). Stage B (all four models with the
+adopted design) separates these; see the [overnight report](overnight_report_2026-12-02.md).
 
 ## Decision
 
@@ -242,10 +246,9 @@ demographics). The Stage B runs below separate these.
 
 ## Open items
 
-1. **Stage B:** all four models (baseline, demographics without CFG, CFG, tissue CFG) with the
-   adopted design, so architecture and conditioning effects can be separated; then guided sampling
-   for the two CFG models.
-2. Seed replicates of the adopted design (and of scalar + x0) to put error bars on Finding 6.
+1. ~~Stage B, guided sampling, seed replicates~~: done 2026-12-02, see the
+   [overnight report](overnight_report_2026-12-02.md).
+2. Seed replicates for the Stage B models.
 3. Confidence intervals for the per-group Fréchet distances (bootstrap) and equal-size subgroups.
 
 ## Data and reproduction

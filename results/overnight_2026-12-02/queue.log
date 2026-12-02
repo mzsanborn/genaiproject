@@ -1,0 +1,35 @@
+[00:01:58] QUEUE START
+[00:18:59] TRAINED baseline_B
+[00:19:13] TRAINED demographics_no_cfg_B
+[00:20:47] EVALUATED baseline_B [images]
+[00:22:24] EVALUATED demographics_no_cfg_B [images]
+[00:39:50] TRAINED tissue_cfg_B
+[00:40:23] TRAINED cfg_B
+[00:41:55] EVALUATED cfg_B [images]
+[00:43:19] EVALUATED tissue_cfg_B [images]
+[00:43:19] STAGE B DONE
+[00:46:04] GUIDED cfg_B g=1.5
+[00:46:57] EVALUATED cfg_B [images_g1.5]
+[00:49:54] GUIDED cfg_B g=2
+[00:50:58] EVALUATED cfg_B [images_g2]
+[00:54:08] GUIDED cfg_B g=3
+[00:55:02] EVALUATED cfg_B [images_g3]
+[00:57:44] GUIDED cfg_B g=race=2
+[00:58:36] EVALUATED cfg_B [images_grace-2]
+[01:01:19] GUIDED tissue_cfg_B g=1.5
+[01:02:04] EVALUATED tissue_cfg_B [images_g1.5]
+[01:04:44] GUIDED tissue_cfg_B g=2
+[01:05:29] EVALUATED tissue_cfg_B [images_g2]
+[01:08:05] GUIDED tissue_cfg_B g=3
+[01:08:50] EVALUATED tissue_cfg_B [images_g3]
+[01:08:50] GUIDANCE DONE
+[01:26:03] TRAINED cfg_F_film_v_s2
+[01:26:03] TRAINED cfg_F_film_v_s3
+[01:27:32] EVALUATED cfg_F_film_v_s2 [images]
+[01:28:59] EVALUATED cfg_F_film_v_s3 [images]
+[01:43:46] TRAINED cfg_F_scalar_x0_s2
+[01:43:46] TRAINED cfg_F_scalar_x0_s3
+[01:45:38] EVALUATED cfg_F_scalar_x0_s2 [images]
+[01:47:29] EVALUATED cfg_F_scalar_x0_s3 [images]
+[01:47:29] REPLICATES DONE
+[01:47:29] QUEUE DONE
