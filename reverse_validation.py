@@ -62,9 +62,9 @@ def targets(meta):
     }
 
 
-def load_run(run_dir):
+def load_run(run_dir, images="images"):
     cfg = yaml.unsafe_load(open(os.path.join(run_dir, "logs", "tcga", "config.yml")))
-    img = os.path.join(run_dir, "image_samples", "images")
+    img = os.path.join(run_dir, "image_samples", images)
     X = pd.read_csv(os.path.join(img, "samples.csv"), header=None).to_numpy(np.float32)
     lab = pd.read_csv(os.path.join(img, "samples_label.csv"), header=None).to_numpy()
     return cfg, X, lab
@@ -213,6 +213,7 @@ def main():
     ap.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
     ap.add_argument("--out", default=None, help="results CSV (default: <run>/reverse_validation.csv)")
     ap.add_argument("--smoke", action="store_true", help="2 seeds, 5 epochs: check the pipeline quickly")
+    ap.add_argument("--images", default="images", help="sample folder, e.g. images_g2 for a guided run (local --run only)")
     args = ap.parse_args()
 
     backend = None
@@ -223,7 +224,7 @@ def main():
     assert args.run, "give --run, or --model with --from_backup"
     name = args.model or os.path.basename(os.path.normpath(args.run))
 
-    cfg, X_syn, lab = load_run(args.run)
+    cfg, X_syn, lab = load_run(args.run, args.images)
     scaler_type = cfg.data.scaler_type
     # real data in the generator's scaled space (scaler fit on real train, as in training)
     tr, va = get_tcga_datasets(scaler_type, conditioning="tissue", eval_split="val")
@@ -259,7 +260,8 @@ def main():
               f"TSTR cancer acc {res['TSTR']['cancer_acc']:.3f}  ({time.time() - t0:.0f}s)")
 
     df = pd.DataFrame(rows)
-    out = args.out or os.path.join(args.run, "reverse_validation.csv")
+    suffix = "" if args.images == "images" else f"_{args.images}"
+    out = args.out or os.path.join(args.run, f"reverse_validation{suffix}.csv")
     df.to_csv(out, index=False)
     summ = (df[~df.metric.str.startswith("n|")].groupby(["metric", "setting"])["value"]
               .agg(["mean", "std"]).unstack("setting"))
