@@ -24,6 +24,11 @@ Script: [`gene_discovery.py`](../gene_discovery.py). Data: [`results/gene_discov
    40% smaller ([subtype and site check](#subtype-and-site-check-brca-black-vs-white)).
 5. **Race-only guidance (w = 2) changes nothing substantive**: same agreement with real data,
    more "flagged" genes.
+6. **A CFG model that also conditions on tumour subtype (`cfg_B_subtype`) separates race from
+   subtype**: its BRCA Black effects match subtype-adjusted real effects (Spearman 0.97), and its
+   samples are closer to real data (Fréchet 13.3 vs 21.6). After subtype + site adjustment, only
+   BRCA Black and LIHC Asian keep substantial real race differences
+   ([details](#subtype-conditioned-cfg-model-cfg_b_subtype)).
 
 ## Design
 
@@ -115,6 +120,53 @@ the unadjusted mixture (Spearman 0.97 with unadjusted vs 0.87–0.88 with subtyp
 effects); separating race from subtype inside a model would need subtype as an extra conditioning
 label and retraining. Files: `BRCA_black_adjustments.csv`, `BRCA_black_subtype_adjusted.csv`,
 `BRCA_black_within_subtype.csv`, `BRCA_pam50_by_race.csv`.
+
+## Subtype-conditioned CFG model (`cfg_B_subtype`)
+
+To separate race from subtype inside the model, `cfg_B` was retrained with tumour subtype as a fifth
+conditioning label (Pan-Cancer Atlas `Subtype_Selected`, 92 labels including "unknown"; same design,
+seed and CFG dropout as `cfg_B`). The race contrasts then hold each patient's subtype fixed, so the
+model effect is a within-subtype race effect. Real-data effects were recomputed three ways: no
+adjustment, subtype-adjusted, and subtype + tissue source site (OLS; `gene_discovery.py --adjust`).
+
+Sample quality is better than `cfg_B` (the subtype label is very informative):
+
+| | `cfg_B` | `cfg_B_subtype` |
+|---|---|---|
+| Fréchet vs new patients (floor 3.0) | 21.6 | **13.3** |
+| Copy share | 1.0% | 1.6% |
+| Train-on-synthetic cancer type | 0.915 | 0.906 |
+
+Spearman between model and real effects across 978 genes, by real-data adjustment
+(none / subtype / subtype + site):
+
+| Comparison | Real DE genes | `cfg_B` | `cfg_B_subtype` |
+|---|---|---|---|
+| BRCA Black | 665 / 648 / 401 | **0.97** / 0.89 / 0.87 | 0.84 / **0.97** / **0.91** |
+| UCEC Black | 78 / 67 / 1 | 0.85 / 0.75 / 0.46 | 0.78 / 0.83 / 0.55 |
+| LIHC Asian | 245 / 234 / 141 | 0.91 / 0.88 / 0.62 | 0.87 / 0.89 / 0.67 |
+| KIRC Black | 234 / 198 / 16 | 0.84 / 0.73 / 0.53 | 0.81 / 0.67 / 0.60 |
+| BRCA Asian | 129 / 10 / 0 | 0.85 / 0.62 / 0.04 | 0.74 / 0.72 / 0.10 |
+| COAD / LUAD Black | 24 / 13 → 0 / 0 with site | 0.70 / 0.78 (none) | 0.74 / 0.73 (none) |
+
+What this shows:
+
+* **The subtype model does what it was meant to in breast cancer**: its race effect matches the
+  subtype-adjusted real effect (0.97) as closely as `cfg_B` matched the unadjusted one, and it is
+  closer than `cfg_B` to the subtype + site-adjusted effect (0.91 vs 0.87). UCEC and LIHC move the
+  same way; KIRC does not (0.73 → 0.67 vs subtype-adjusted), where subtype calls are coarse.
+* Held-out agreement for BRCA Black against *unadjusted* held-out effects drops (0.91 → 0.85), as
+  expected: the model is now estimating a different (within-subtype) quantity.
+* **Real race differences mostly do not survive subtype + site adjustment.** Only BRCA Black (401
+  DE genes) and LIHC Asian (141) keep a substantial number; KIRC drops to 16, UCEC to 1, BRCA Asian,
+  COAD and LUAD to 0. Caveat: in TCGA, race and collection site are strongly collinear (some sites
+  contribute almost only one race), so site adjustment can absorb real race effects; the subtype +
+  site column is a conservative lower bound, not the truth.
+* The conclusion of this report is unchanged: the subtype model reproduces the (now subtype-adjusted)
+  real differences, it does not find new ones.
+
+Files: `cfg_B_subtype/`, `cfg_B_subtype__real_adj_subtype/`, `cfg_B_subtype__real_adj_subtype_site/`,
+`cfg_B__real_adj_subtype/`, `cfg_B__real_adj_subtype_site/`, `subtype_model_comparison.csv`.
 
 ## Race-only guidance (w = 2)
 

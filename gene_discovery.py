@@ -29,7 +29,7 @@ from sklearn.preprocessing import StandardScaler
 REPO = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, REPO)
 from src.generation.ddim.datasets.utils import load_tcga, LANDMARK_FILE  # noqa: E402
-from src.generation.ddim.covariates import encode_covariates, RACES, COLS  # noqa: E402
+from src.generation.ddim.covariates import encode_covariates, RACES, COLS, SUBTYPE_OF_SAMPLE  # noqa: E402
 from src.generation.ddim.runners.diffusion import get_beta_schedule, build_model  # noqa: E402
 from src.generation.ddim.models.ema import EMAHelper  # noqa: E402
 from src.generation.ddim.models.diffusion_cfg import CFGWrapper  # noqa: E402
@@ -76,9 +76,11 @@ def welch(a, b):
 
 
 def ols_race_p(Y, is_r, covar):
-    """p-value of the race coefficient in Y ~ 1 + race + dummies(covar), per gene."""
-    D = pd.get_dummies(pd.Series(covar).fillna("NA"), drop_first=True).to_numpy(float)
-    X = np.column_stack([np.ones(len(Y)), is_r.astype(float), D])
+    """p-value (and coefficient) of race in Y ~ 1 + race + dummies(covariates), per gene.
+    covar: one array of labels, or a list of such arrays."""
+    covars = covar if isinstance(covar, list) else [covar]
+    D = [pd.get_dummies(pd.Series(c).fillna("NA").astype(str), drop_first=True).to_numpy(float) for c in covars]
+    X = np.column_stack([np.ones(len(Y)), is_r.astype(float)] + D)
     beta, *_ = np.linalg.lstsq(X, Y, rcond=None)
     resid = Y - X @ beta; dof = len(Y) - np.linalg.matrix_rank(X)
     s2 = (resid ** 2).sum(0) / dof
@@ -118,6 +120,9 @@ def main():
     ap.add_argument("--steps", type=int, default=100)
     ap.add_argument("--only", default="", help="comma-separated subset, e.g. BRCA:black")
     ap.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
+    ap.add_argument("--adjust", default="none", choices=["none", "subtype", "subtype+site"],
+                    help="adjust the REAL race effect (OLS) for tumour subtype (Pan-Cancer Atlas) and/or "
+                         "tissue source site, in addition to histology where the comparison asks for it")
     args = ap.parse_args()
     out_dir = os.path.join(REPO, "results", "gene_discovery", args.name); os.makedirs(out_dir, exist_ok=True)
 
@@ -154,8 +159,16 @@ def main():
         sd = np.sqrt((real[is_r].var(0, ddof=1) + real[~is_r].var(0, ddof=1)) / 2); sd[sd == 0] = np.nan
         # ---- real-data race effect
         real_d = (real[is_r].mean(0) - real[~is_r].mean(0)) / sd
+        covs = []
         if adj_hist:
-            p_real, _ = ols_race_p(real, is_r, sub.histology.to_numpy())
+            covs.append(sub.histology.to_numpy())
+        if args.adjust in ("subtype", "subtype+site"):
+            covs.append(sub.full_barcode.map(SUBTYPE_OF_SAMPLE).fillna("unknown").to_numpy())
+        if args.adjust == "subtype+site":
+            covs.append(sub.full_barcode.str[5:7].to_numpy())
+        if covs:  # adjusted effect = race coefficient (in SD units), adjusted p-value
+            p_real, coef = ols_race_p(real, is_r, covs)
+            real_d = coef / sd
         else:
             p_real = welch(real[is_r], real[~is_r])
         q_real = bh(p_real)
@@ -177,7 +190,7 @@ def main():
         rho = stats.spearmanr(model_d[ok], real_d[ok]).correlation
         top = np.argsort(-np.abs(np.nan_to_num(model_d)))[:TOP_K]
         both = flag_model & flag_real
-        row = dict(comparison=f"{cancer} {race} vs white", role=role, histology_adjusted=adj_hist,
+        row = dict(comparison=f"{cancer} {race} vs white", role=role, histology_adjusted=adj_hist, real_adjustment=args.adjust,
                    n_race=int(is_r.sum()), n_white=int((~is_r).sum()),
                    real_DE=int(flag_real.sum()), model_flagged=int(flag_model.sum()), overlap=int(both.sum()),
                    precision=both.sum() / max(flag_model.sum(), 1), recall=both.sum() / max(flag_real.sum(), 1),
