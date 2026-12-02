@@ -423,8 +423,10 @@ class Diffusion(object):
                     
                 tcfg_enabled, tcfg_p_drop, _ = tissue_cfg_settings(config)
                 if tcfg_enabled and tcfg_p_drop > 0.0 and y is not None:
-                    drop_mask = (torch.rand(y.size(0), 1, device=y.device) < tcfg_p_drop).to(dtype=y.dtype)
-                    y = y * (1.0 - drop_mask)
+                    drop_mask = torch.rand(y.size(0), 1, device=y.device) < tcfg_p_drop
+                    # zero the whole label for dropped rows, keeping y's dtype (integer one-hots
+                    # feed the embedding layer; `y * (1.0 - mask)` silently turned them into floats)
+                    y = torch.where(drop_mask, torch.zeros_like(y), y)
 
                 # Loss is computed under autocast env
                 loss, avg = loss_registry[config.model.type](self.model, x, t, e, b, y)
