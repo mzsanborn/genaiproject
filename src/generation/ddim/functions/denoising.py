@@ -28,11 +28,26 @@ def generalized_steps(x, seq, model, b, y=None, **kwargs):
 
             # Runs the forward pass with autocasting.
             # Loss is computed under autocast env
-            with autocast():    
+            with autocast():
                 et = model(xt, t, y) # predicting noise e_t
                 # predicting x_0 given x_t and predicted noise in x_t
                 x0_t = (xt - et * (1 - at).sqrt()) / at.sqrt() # estimation of x_0
-                x0_preds.append(x0_t.to('cpu')) 
+
+                # Optional limits on the predicted clean sample (off by default):
+                #   x0_clip=c      clamp every value of x0_t to [-c, c]
+                #   x0_std_cap=k   per sample, scale x0_t down so its std (across genes) is <= k
+                # If x0_t is changed, recompute the matching noise estimate so the DDIM step
+                # stays consistent (standard "thresholding" practice).
+                x0_clip, x0_std_cap = kwargs.get("x0_clip"), kwargs.get("x0_std_cap")
+                if x0_clip is not None or x0_std_cap is not None:
+                    x0_t = x0_t.float()
+                    if x0_std_cap is not None:
+                        s = x0_t.std(dim=1, keepdim=True)
+                        x0_t = x0_t * torch.clamp(x0_std_cap / s, max=1.0)
+                    if x0_clip is not None:
+                        x0_t = x0_t.clamp(-x0_clip, x0_clip)
+                    et = (xt - at.sqrt() * x0_t) / (1 - at).sqrt()
+                x0_preds.append(x0_t.to('cpu'))
 
                  # denoising to get x_{t-1}
                 c1 = (
