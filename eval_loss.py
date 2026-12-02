@@ -38,8 +38,15 @@ def split_loss(model, X, y, betas, draws, device, seed=0, bs=512):
             xb, yb, tb, eb = X[i:i + bs], y[i:i + bs], t[i:i + bs], e[i:i + bs]
             a = a_bar[tb].view(-1, 1)
             xt = xb * a.sqrt() + eb * (1 - a).sqrt()
-            out = model(xt.to(device), tb.float().to(device), yb.to(device)).float().cpu()
-            per_sample[i:i + bs] += (eb - out).square().sum(1)
+            prediction = getattr(model, "prediction", "eps")
+            if prediction == "eps":
+                out = model(xt.to(device), tb.float().to(device), yb.to(device)).float().cpu()
+                target = eb
+            else:  # x0 / v models: their own training objective (not comparable with eps-models)
+                from src.generation.ddim.models.diffusion_ddim import prediction_target
+                out = model(xt.to(device), tb.float().to(device), yb.to(device), return_raw=True).float().cpu()
+                target = prediction_target(prediction, xb, eb, a)
+            per_sample[i:i + bs] += (target - out).square().sum(1)
     per_sample /= draws
     return per_sample
 
@@ -63,6 +70,7 @@ def main():
                                                beta_end=cfg.diffusion.beta_end,
                                                num_diffusion_timesteps=cfg.diffusion.num_diffusion_timesteps)).float()
     cond = getattr(cfg.data, "conditioning", "tissue")
+    print(f"objective: {getattr(cfg.model, 'prediction', 'eps')}-prediction loss (only comparable between runs with the same prediction target)")
     print(f"checkpoint step {states[3]}, model {cfg.model.model}, conditioning {cond}, "
           f"{args.draws} timestep draws per sample")
 

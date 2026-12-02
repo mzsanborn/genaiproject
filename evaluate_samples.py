@@ -181,10 +181,13 @@ def main():
     # diffusion losses
     if args.losses:
         losses, step = diffusion_losses(args.run, cfg, args.device, args.draws)
-        print(f"\ndiffusion loss of checkpoint step {step} (sum over genes, mean ± s.e.):")
+        pred = getattr(cfg.model, "prediction", "eps")
+        print(f"\n{pred}-prediction loss of checkpoint step {step} (sum over genes, mean ± s.e.; "
+              f"only comparable between runs with the same prediction target):")
         for split, (m, se) in losses.items():
             print(f"  {split:<13}{m:10.2f} ± {se:.2f}")
             add("loss", split, "mean", m); add("loss", split, "se", se)
+            add("loss", split, f"objective_{pred}", 1)
 
     suffix = "" if args.images == "images" else f"_{args.images}"
     out = os.path.join(args.run, f"evaluation{suffix}.csv")

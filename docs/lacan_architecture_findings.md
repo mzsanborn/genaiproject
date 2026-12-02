@@ -24,11 +24,16 @@ scaling), that architecture has four problems:
    final checkpoints are ~7× the real-vs-real Fréchet floor overall, and about 2–10× worse for Black and
    Asian patients than for White patients.
 
-We therefore keep the original architecture **unchanged as the replication baseline**, and add the
-standard remedies from the diffusion literature as options: a sinusoidal noise-level embedding
-applied by FiLM, and clean-profile (x0) or v-prediction. **Whether these beat the original is
-still being tested** ("Fix 2" runs, [Open items](#open-items)); this document records why we are
-testing them.
+We therefore keep the original architecture **unchanged as the replication baseline**, and added
+the standard remedies from the diffusion literature as options: a sinusoidal noise-level embedding
+applied by FiLM, and clean-profile (x0) or v-prediction. **Tested on the regularised setup
+([Finding 6](#finding-6-fixing-the-time-input-and-the-prediction-target)), FiLM + v-prediction
+fixes all four problems at once:** samples with the right spread (1.03), essentially no
+memorisation (1.0% vs 11.7–17.2% for the original architecture under standard scaling), a
+Fréchet distance comparable to the original's best (21.6 vs 20.7), much more even quality across
+groups (Asian 12.4, White 13.3 vs 38.2 and 4.0), and classifiers trained on its samples come
+within 1–3 points of real-data accuracy for cancer type, sex and race, and within 0.3 years for
+age. This is the design we adopt for the remaining runs.
 
 ## Background: the replicated architecture
 
@@ -158,27 +163,89 @@ Limiting the predicted clean profile during sampling (`x0_std_cap`, `x0_clip` in
 Capping fixes the spread and cuts the Fréchet distance 6–24×, but the correlation score stays at
 0.75–0.79 (vs ~0.98 for the final original checkpoints): gene–gene structure is still wrong.
 
+## Finding 6: fixing the time input and the prediction target
+
+Five CFG runs on the `cfg_A2` setup (2,048 wide, dropout 0.3, AdamW weight decay 0.01,
+10,000 steps, standard scaling), changing only the noise-level input (scalar or FiLM) and the
+prediction target (noise, clean profile x0, or v). Trained on a local RTX 3070, one run per
+configuration. The original architecture's final checkpoints (60,000 steps) are shown for
+reference.
+
+| | Original arch. `baseline_standard` | Original arch. `cfg_standard` | `cfg_A2` scalar + noise | FiLM + noise | scalar + x0 | scalar + v | FiLM + x0 | **FiLM + v** |
+|---|---|---|---|---|---|---|---|---|
+| Sample spread (real = 1.0) | 0.80 | 0.68 | 1.97 | 1.18 | 0.995 | 1.24 | 1.12 | **1.03** |
+| Copy share (no copying ≈ 5%) | 11.7% | 17.2% | 0% | 0% | 16.8% | 0% | 9.3% | **1.0%** |
+| Fréchet vs new (floor 3.0) | 20.7 | 55.8 | 564 | 44.6 | **15.5** | 136.5 | 39.5 | 21.6 |
+| Precision / recall | 0.98 / 0.41 | 0.99 / 0.28 | 0.01 / 0.99 | 0.35 / 0.85 | 0.995 / 0.43 | 0.92 / 0.76 | 0.95 / 0.78 | **0.98 / 0.68** |
+| Density (≈ 1 is normal) / coverage | 8.0 / 1.00 | 11.3 / 1.00 | 0.00 / 0.01 | 0.38 / 0.57 | 4.0 / 1.00 | 0.56 / 0.72 | 1.31 / 0.92 | **1.46 / 0.98** |
+| Correlation score | 0.978 | 0.970 | 0.880 | 0.960 | 0.989 | 0.967 | 0.991 | 0.989 |
+| Clean-profile error at t = 900 / 999 (val) | – | – | 5.0 / 28.8 | 6.6 / 38.0 | 0.61 / 0.65 | 0.64 / 0.67 | 0.63 / 0.67 | 0.63 / 0.68 |
+| Best validation loss at step | 2,000 of 60k | 2,000 of 60k | 5,000 | 4,000 | 10,000 | 8,000 | 10,000 | 8,000 |
+
+Fréchet distance by group (10-component PCA, generated vs new real patients of the group):
+
+| Group | Original `baseline_standard` | Original `cfg_standard` | scalar + x0 | FiLM + x0 | **FiLM + v** |
+|---|---|---|---|---|---|
+| all | 4.5 | 21.7 | 6.8 | 19.7 | 12.0 |
+| White | 4.0 | 19.8 | 8.3 | 20.8 | 13.3 |
+| Black | 21.5 | 35.3 | 15.6 | 31.8 | 19.3 |
+| Asian | 38.2 | 67.4 | 11.3 | 19.7 | 12.4 |
+| race unknown | 17.8 | 30.1 | 14.0 | 31.7 | 25.2 |
+| age < 40 | 35.0 | 43.0 | 25.9 | 36.2 | 27.9 |
+| age 75+ | 9.2 | 22.2 | 13.3 | 25.8 | 17.1 |
+
+Reverse validation (classifier trained on samples, tested on real test patients; 5 seeds; trained
+on real data: cancer-type accuracy 0.926, sex 0.776, race balanced accuracy 0.568, age MAE 9.15):
+
+| | `cfg_A2` | FiLM + noise | scalar + x0 | scalar + v | FiLM + x0 | **FiLM + v** |
+|---|---|---|---|---|---|---|
+| Cancer type | 0.648 | 0.541 | 0.917 | 0.903 | 0.900 | **0.915** |
+| Sex | 0.726 | 0.660 | 0.769 | 0.762 | 0.745 | 0.750 |
+| Race (balanced) | 0.362 | 0.358 | 0.554 | 0.560 | 0.506 | 0.555 |
+| Age MAE (years) | 10.18 | 10.80 | 11.21 | 9.60 | 9.50 | **9.42** |
+
+What this shows:
+
+* **Changing the prediction target fixes the high-noise steps.** With x0 or v prediction the
+  clean-profile error at high noise is 0.6–0.7 (below 1, i.e. better than predicting the mean),
+  versus 5–38 with noise prediction, and the sample spread no longer depends on the number of
+  sampling steps (x0 run: 1.00 at 50 steps, 1.05 at 1,000).
+* **FiLM alone also helps** (Fréchet 564 → 44.6) but does not fix the high-noise error.
+* **The combination FiLM + v is the best balance:** right spread, essentially no memorisation,
+  balanced precision and recall, coverage 0.98, the most even quality across racial groups, and
+  synthetic-trained classifiers within 1–3 points of real-data accuracy (0.3 years for age).
+* **scalar + x0** has the lowest overall Fréchet distance (15.5) but memorises (16.8%) and covers
+  less of the real data's variety (recall 0.43, density 4.0).
+* Validation losses are not comparable across prediction targets (each model is measured in its
+  own objective). With x0 and v prediction the best validation loss is at or near the end of
+  training, so the overfitting of Findings 1–2 does not appear within 10,000 steps.
+
+Caveats: one run per configuration (no seed replicates), 10,000 steps only, and the per-group
+comparison with `baseline_standard` mixes architecture and conditioning (tissue-only vs
+demographics). The Stage B runs below separate these.
+
 ## Decision
 
 * **Baseline:** the original Lacan et al. architecture and settings stay available unchanged
   (all new options default to off; existing checkpoints load unchanged), so the replication can
   be reported as is.
-* **New options, to be compared** (`src/generation/ddim/models/diffusion_ddim.py`):
+* **Adopted design for the remaining runs:** FiLM time embedding + v-prediction, on the
+  regularised setup (2,048 wide, dropout 0.3, AdamW weight decay 0.01, 10,000 steps):
+  `model.time_embed=film model.prediction=v` (`src/generation/ddim/models/diffusion_ddim.py`).
   * `model.time_embed=film`: 128-dim sinusoidal noise-level embedding → MLP → per-block FiLM
     scale/shift (Ho et al., 2020; Perez et al., 2018; Dhariwal & Nichol, 2021).
-  * `model.prediction=x0` or `v`: the network predicts the clean profile, or
-    v = √ᾱ·ε − √(1−ᾱ)·x0 (Salimans & Ho, 2022), so high-noise errors are not amplified.
-* Validation loss is now tracked during training for every run, but **is not used to pick the
-  sampling checkpoint** (`sampling.use_best: False`), because lower validation loss did not mean
-  better samples (Findings 1 and 3).
+  * `model.prediction=v`: the network predicts v = √ᾱ·ε − √(1−ᾱ)·x0 (Salimans & Ho, 2022), so
+    high-noise errors are not amplified. (`x0` is also available.)
+* Validation loss is tracked during training for every run but **is not used to pick the sampling
+  checkpoint** (`sampling.use_best: False`), because lower validation loss did not mean better
+  samples (Findings 1 and 3).
 
 ## Open items
 
-1. **Fix 2 results.** Five runs on the A2 setup (FiLM × {eps, x0, v}; scalar × {x0, v}) vs `cfg_A2`.
-   The architecture change is justified only if these sample well without memorising. If they do
-   not, we report the original architecture with the caveats above.
-2. Regularised versions of all four models (baseline, demographics without CFG, CFG, tissue CFG)
-   with the chosen design, then guided sampling for the two CFG models.
+1. **Stage B:** all four models (baseline, demographics without CFG, CFG, tissue CFG) with the
+   adopted design, so architecture and conditioning effects can be separated; then guided sampling
+   for the two CFG models.
+2. Seed replicates of the adopted design (and of scalar + x0) to put error bars on Finding 6.
 3. Confidence intervals for the per-group Fréchet distances (bootstrap) and equal-size subgroups.
 
 ## Data and reproduction
@@ -194,7 +261,8 @@ Capping fixes the spread and cuts the Fréchet distance 6–24×, but the correl
 | `<run>/sample_metrics_5runs.csv` | precision, recall, density, coverage, AATS, correlation, Fréchet (5 sampling runs) |
 | `<run>/evaluation.csv` | spread, memorisation, Fréchet overall and by group, losses (`evaluate_samples.py`) |
 | `<run>/reverse_validation.csv` | train-on-synthetic / train-on-real classifiers, 5 seeds (`reverse_validation.py`) |
-| `cfg_A1/`, `cfg_A2/` `diagnostics.csv` | error by noise level, sampler sweep, trajectory (`diagnose_model.py`) |
+| `cfg_A1/`, `cfg_A2/`, `cfg_F_*/` `diagnostics.csv` | error by noise level, sampler sweep, trajectory (`diagnose_model.py`) |
+| `cfg_F_*/` | Finding 6 runs (trained locally; checkpoints in gquinn's Drive, `genaiproject_backups_standard/cfg_F_*`) |
 | `sampling_limits.csv`, `sampling_limits_test.py` | Finding 5 |
 | `recorded_2026-11-20_*.csv` | values computed on 2026-11-20 from checkpoints deleted since to save Drive space |
 
