@@ -152,5 +152,13 @@ across seeds (± 3–4), so single-run group differences of that size are not me
    fidelity; `cfg_B` (w = 1) is close and also supports guidance. They could both be reported.
 2. ~~Fix the tissue-CFG comparison~~: done (`tissue_cfg_B2`, see Section 1).
 3. ~~Gene discovery~~: done, see [gene_discovery_2026-12-02.md](gene_discovery_2026-12-02.md).
+   That doc also covers:
+   * a CFG model retrained with tumour subtype as a label (`cfg_B_subtype`, Fréchet 13.3)
+   * a literature check
+   * a check on two independent (non-TCGA) cohorts, where the breast cancer Black vs White
+     signature **does not replicate**
+
+   For everything since the check-in in one place, see
+   [post_checkin_results_summary.md](post_checkin_results_summary.md).
 4. Seed replicates for the Stage B models (one seed each so far).
 5. Fix the keep-awake helper before the next overnight queue.
