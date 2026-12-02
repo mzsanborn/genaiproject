@@ -19,19 +19,22 @@ import torch.nn as nn
 from src.generation.ddim.models.diffusion_ddim import (ResLinear, Normalize, nonlinearity,
                                                        get_timestep_embedding, setup_options,
                                                        film_blocks, raw_to_eps)
-from src.generation.ddim.covariates import N_CANCER, N_SEX, N_RACE, COLS
+from src.generation.ddim.covariates import N_CANCER, N_SEX, N_RACE, N_SUBTYPE, COLS
 
 
 class CovariateEncoder(nn.Module):
-    def __init__(self, dim_cancer=16, dim_sex=4, dim_race=8, dim_age=8):
+    def __init__(self, dim_cancer=16, dim_sex=4, dim_race=8, dim_age=8, dim_subtype=0):
         super().__init__()
+        self.use_subtype = dim_subtype > 0
+        if self.use_subtype:  # optional 5th covariate (tumour subtype), +1 row = null token
+            self.subtype = nn.Embedding(N_SUBTYPE + 1, dim_subtype)
         # +1 row = null token
         self.cancer = nn.Embedding(N_CANCER + 1, dim_cancer)
         self.sex = nn.Embedding(N_SEX + 1, dim_sex)
         self.race = nn.Embedding(N_RACE + 1, dim_race)
         self.age = nn.Sequential(nn.Linear(1, 32), nn.SiLU(), nn.Linear(32, dim_age))
         self.age_null = nn.Parameter(torch.zeros(dim_age))
-        self.out_dim = dim_cancer + dim_sex + dim_race + dim_age
+        self.out_dim = dim_cancer + dim_sex + dim_race + dim_age + max(dim_subtype, 0)
 
     def forward(self, y):
         y = y.float()
@@ -44,7 +47,10 @@ class CovariateEncoder(nn.Module):
         age = self.age(torch.nan_to_num(age_raw, nan=0.0))
         age = torch.where(age_null, self.age_null.to(age.dtype).expand_as(age), age)
 
-        return torch.cat([cancer, sex, race, age], dim=1)
+        parts = [cancer, sex, race, age]
+        if self.use_subtype:
+            parts.append(self.subtype(y[:, COLS["subtype"]].long()))
+        return torch.cat(parts, dim=1)
 
 
 class ModelDDIMCFG(nn.Module):
@@ -67,6 +73,7 @@ class ModelDDIMCFG(nn.Module):
             dim_sex=getattr(cov, "dim_sex", 4),
             dim_race=getattr(cov, "dim_race", 8),
             dim_age=getattr(cov, "dim_age", 8),
+            dim_subtype=getattr(cov, "dim_subtype", 16) if getattr(cov, "use_subtype", False) else 0,
         )
         cond_dim = self.cov_encoder.out_dim
 

@@ -87,7 +87,7 @@ def check_sample_order(cfg, lab, meta_train, y_tissue_train):
     if cond == "tissue":
         ok = lab.shape == y_tissue_train.shape and np.array_equal(lab, y_tissue_train)
     else:
-        ref = encode_covariates(meta_train).numpy()
+        ref = encode_covariates(meta_train).numpy()[:, :lab.shape[1]]  # older runs saved 4 columns
         ok = lab.shape == ref.shape and np.allclose(lab, ref, equal_nan=True)
     if not ok:
         raise RuntimeError("samples_label.csv does not match the training patients in order; "
