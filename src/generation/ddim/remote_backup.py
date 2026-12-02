@@ -40,6 +40,9 @@ class LocalDirBackend:
         shutil.copyfile(local_path, tmp)
         os.replace(tmp, dst)
 
+    def exists(self, remote_rel):
+        return os.path.exists(os.path.join(self.root, remote_rel))
+
     def download(self, remote_rel, local_path):
         src = os.path.join(self.root, remote_rel)
         if not os.path.exists(src):
@@ -151,6 +154,10 @@ class DriveApiBackend:
         # new copy is safely stored -> permanently delete the older ones (frees quota now)
         for f in old:
             self.svc.files().delete(fileId=f["id"]).execute()
+
+    def exists(self, remote_rel):
+        rel_dir, name = os.path.split(remote_rel)
+        return any(self._children(par, name, folder=False) for par in self._all_folder_ids(rel_dir))
 
     def download(self, remote_rel, local_path):
         from googleapiclient.http import MediaIoBaseDownload

@@ -62,15 +62,42 @@ if [ -n "$GUIDANCE" ]; then
   echo "Sampling with guidance $GUIDANCE -> ${GUIDANCE_ARGS[3]}"
 fi
 
+# --- Finished already? (results for this sample folder are in the backup) -> skip.
+IMG_NAME="images"; [ -n "$GUIDANCE" ] && IMG_NAME="${GUIDANCE_ARGS[3]}"
+SUFFIX=""; [ "$IMG_NAME" != "images" ] && SUFFIX="_$IMG_NAME"
+if [ "${SKIP_FINISHED:-1}" = "1" ] && python -c "
+import sys; sys.path.insert(0, '.')
+from src.generation.ddim.remote_backup import make_backend
+sys.exit(0 if make_backend('$BACKUP_BACKEND', '$BACKUP_ROOT/$NAME').exists('logs/tcga/dict_res_metrics_5runs$SUFFIX.npy') else 1)
+" 2>/dev/null; then
+  echo "$NAME: already finished (results in My Drive/$BACKUP_ROOT/$NAME) - skipping. SKIP_FINISHED=0 to redo."
+  exit 0
+fi
+
+# --- Run, retrying on failure. Every retry resumes from the latest checkpoint (local, or the
+# Drive backup on a fresh machine), so a crash costs at most the steps since the last save.
+RETRIES=${RETRIES:-3}
 RESUME_FLAG="--resume_training"   # main_ddim.py falls back to a fresh start if no checkpoint exists
 if [ "${RESUME:-1}" = "0" ]; then
   RESUME_FLAG=""
   echo "RESUME=0: starting $NAME ($WHICH) from scratch"
 fi
 
-# --with_best_params y : Lacan et al. tuned hyperparameters (4096x2 layers, quad schedule, lr 1.4e-3)
-# --timesteps         : DDIM sampling steps (TIMESTEPS, default 100)
-python main_ddim.py --config "$CONFIG" --with_best_params y \
-    --exp "$EXP_ROOT/$NAME" --doc tcga --sample --fid \
-    --timesteps "$TIMESTEPS" --eta 0 --ni --device "[0]" --device2 "cuda:0" $RESUME_FLAG \
-    --backup "$BACKUP_ROOT/$NAME" --backup_backend "$BACKUP_BACKEND" --backup_every_min "$BACKUP_EVERY_MIN"     "${GUIDANCE_ARGS[@]}" "${SET_ARGS[@]}"
+attempt=0
+while true; do
+  attempt=$((attempt + 1))
+  set +e
+  # --with_best_params y : Lacan et al. tuned hyperparameters (overridable with SET=...)
+  python main_ddim.py --config "$CONFIG" --with_best_params y \
+      --exp "$EXP_ROOT/$NAME" --doc tcga --sample --fid \
+      --timesteps "$TIMESTEPS" --eta 0 --ni --device "[0]" --device2 "cuda:0" $RESUME_FLAG \
+      --backup "$BACKUP_ROOT/$NAME" --backup_backend "$BACKUP_BACKEND" --backup_every_min "$BACKUP_EVERY_MIN" \
+      "${GUIDANCE_ARGS[@]}" "${SET_ARGS[@]}"
+  status=$?
+  set -e
+  if [ $status -eq 0 ]; then echo "$NAME: finished OK"; exit 0; fi
+  if [ $attempt -gt $RETRIES ]; then echo "$NAME: FAILED $attempt times (exit $status) - giving up"; exit $status; fi
+  echo "$NAME: failed (exit $status); retry $attempt/$RETRIES in 60s, resuming from the latest checkpoint"
+  RESUME_FLAG="--resume_training"
+  sleep 60
+done
