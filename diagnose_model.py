@@ -81,9 +81,9 @@ def sample(model, betas, y, n_steps, eta, device, seed=0, keep_traj=False):
     x = torch.randn(len(y), 978, device=device)
     seq = range(0, len(betas), len(betas) // n_steps)
     xs, x0s = generalized_steps(x, seq, model, betas, y=y.to(device), eta=eta)
-    final = xs[-1].float().numpy()
+    final = xs[-1].float().cpu().numpy()
     if keep_traj:
-        return final, [v.float().numpy() for v in xs], [v.float().numpy() for v in x0s], list(reversed(list(seq)))
+        return final, [v.float().cpu().numpy() for v in xs], [v.float().cpu().numpy() for v in x0s], list(reversed(list(seq)))
     return final
 
 
