@@ -168,6 +168,45 @@ What this shows:
 Files: `cfg_B_subtype/`, `cfg_B_subtype__real_adj_subtype/`, `cfg_B_subtype__real_adj_subtype_site/`,
 `cfg_B__real_adj_subtype/`, `cfg_B__real_adj_subtype_site/`, `subtype_model_comparison.csv`.
 
+## Literature check: BRCA Black vs White
+
+83 genes reported in four published studies, with the direction stated where the paper gives it
+(`literature_genes_BRCA_black.csv`):
+* Stewart et al. 2013, PLoS ONE: TCGA, the same patients as ours. Its Table 2, plus the Aurora B /
+  PLK1 pathway and p53/BRCA1 subnetwork genes named in its text and Figure 2.
+* Parada et al. 2017, Breast Cancer Res: an independent cohort (CBCS), PAM50-adjusted.
+* Wang et al. 2020, Carcinogenesis: an independent cohort (SCCS) with a 59-gene signature,
+  PAM50-adjusted.
+* Martin et al. 2009 and Huo et al. 2017 (CRYBB2).
+
+**Only 6 of the 83 are among our 978 landmark genes.** The well-known race signature genes (CRYBB2,
+PSPHL, SQLE, TYMS, GSTT2, RETN, and all of the SCCS signature) are not landmarks, so they cannot be
+checked.
+
+| Gene | Literature (Black vs White) | Real | Held-out | `cfg_B` | Real, subtype-adjusted | `cfg_B_subtype` |
+|---|---|---|---|---|---|---|
+| AURKB | up (Stewart; Aurora B pathway) | +0.87 | +0.61 | +1.31 | +0.48 | +0.72 |
+| CDC25B | up (Stewart; subnetwork) | +0.71 | +0.51 | +1.12 | +0.39 | +0.62 |
+| PLK1 | up (Stewart; PLK1 pathway) | +0.59 | +0.35 | +0.96 | +0.21 | +0.47 |
+| CCNB2 | up (Stewart; subnetwork) | +0.55 | +0.31 | +0.89 | +0.18 | +0.42 |
+| CDK1 | up (Stewart; subnetwork) | +0.49 | +0.21 | +0.55 | +0.19 | +0.16 |
+| MUC1 | down (Parada, subtype-adjusted) | −0.22 | +0.10 | −0.23 | +0.04 (n.s.) | −0.07 |
+| TP53, BRCA1 | not different (Stewart) | +0.08, −0.17 (n.s.) | +0.09, −0.16 | +0.00, −0.11 | | |
+
+Effects are in SD units. AURKB and CDC25B are among the 228 robust genes.
+
+* **Every overlapping gene agrees in direction**, in real data and in both models, including the two
+  reported as not different. But the five that agree come from an earlier analysis of TCGA itself,
+  so this is consistency with a published analysis of largely the same patients, not independent
+  confirmation.
+* These five are proliferation genes, and their race difference roughly halves after subtype
+  adjustment: much of it is the higher share of basal-like tumours in Black patients. The subtype
+  model reproduces this shrinkage.
+* The one gene from an independent, subtype-adjusted cohort (MUC1) agrees only before adjustment;
+  in TCGA after subtype adjustment, and in held-out patients, the difference is gone.
+* So the literature check supports "the model reproduces published TCGA findings", but the landmark
+  gene set is too small to test the independent race signatures.
+
 ## Race-only guidance (w = 2)
 
 Spearman with real effects is unchanged (e.g. BRCA Black 0.96 vs 0.97, held-out 0.90 vs 0.91),

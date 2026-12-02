@@ -1,0 +1,84 @@
+symbol,direction_AA,source,cohort,subtype_adjusted
+RETN,up,Stewart 2013 Table 2,TCGA (older release),no (age/stage matched)
+CRYBB2,up,Stewart 2013 Table 2; Huo 2017; Martin 2009,TCGA / independent,yes (Huo)
+TREML4,up,Stewart 2013 Table 2,TCGA (older release),no
+CXCL10,up,Stewart 2013 Table 2,TCGA (older release),no
+PAX6,up,Stewart 2013 Table 2,TCGA (older release),no
+BMP6,up,Stewart 2013 Table 2,TCGA (older release),no
+APOBEC3B,up,Stewart 2013 Table 2,TCGA (older release),no
+SPATA18,down,Stewart 2013 Table 2,TCGA (older release),no
+ADAMTS15,down,Stewart 2013 Table 2,TCGA (older release),no
+ABCC6,down,Stewart 2013 Table 2,TCGA (older release),no
+AURKB,up,Stewart 2013 text (Aurora B pathway all up),TCGA (older release),no
+BUB1,up,Stewart 2013 text (stage I),TCGA (older release),no
+ESR1,down,Stewart 2013 text (stage III),TCGA (older release),no
+RAD50,down,Stewart 2013 (BARD1 pathway),TCGA (older release),no
+CCNB2,up,Stewart 2013 Fig 2 subnetwork (majority up),TCGA (older release),no
+CDC25B,up,Stewart 2013 Fig 2 subnetwork (majority up),TCGA (older release),no
+CDK1,up,Stewart 2013 Fig 2 subnetwork (majority up),TCGA (older release),no
+CKS2,up,Stewart 2013 Fig 2 subnetwork (majority up),TCGA (older release),no
+HMGB2,up,Stewart 2013 Fig 2 subnetwork (majority up),TCGA (older release),no
+PKMYT1,up,Stewart 2013 Fig 2 subnetwork (majority up),TCGA (older release),no
+RAD51,up,Stewart 2013 Fig 2 subnetwork (majority up),TCGA (older release),no
+FANCA,up,Stewart 2013 Fig 2 subnetwork (majority up),TCGA (older release),no
+PLK1,up,Stewart 2013 text (PLK1 pathway),TCGA (older release),no
+MUC1,down,Parada 2017,CBCS (independent),yes
+GSTT2,up,Parada 2017,CBCS (independent),yes
+PSPHL,up,Parada 2017,CBCS (independent),yes
+SQLE,up,Parada 2017,CBCS (independent),yes
+TYMS,up,Parada 2017,CBCS (independent),yes
+TAS2R43,unknown,Wang 2020 SCCS 59-gene signature,SCCS (independent; validated in TCGA),yes
+NUTM2F,unknown,Wang 2020 SCCS 59-gene signature,SCCS (independent; validated in TCGA),yes
+PWP2,unknown,Wang 2020 SCCS 59-gene signature,SCCS (independent; validated in TCGA),yes
+GATD3A,unknown,Wang 2020 SCCS 59-gene signature,SCCS (independent; validated in TCGA),yes
+LRRC37A,unknown,Wang 2020 SCCS 59-gene signature,SCCS (independent; validated in TCGA),yes
+SIK1,unknown,Wang 2020 SCCS 59-gene signature,SCCS (independent; validated in TCGA),yes
+GSTM1,unknown,Wang 2020 SCCS 59-gene signature,SCCS (independent; validated in TCGA),yes
+HPR,unknown,Wang 2020 SCCS 59-gene signature,SCCS (independent; validated in TCGA),yes
+CD1E,unknown,Wang 2020 SCCS 59-gene signature,SCCS (independent; validated in TCGA),yes
+NPIPB15,unknown,Wang 2020 SCCS 59-gene signature,SCCS (independent; validated in TCGA),yes
+SPDYE2B,unknown,Wang 2020 SCCS 59-gene signature,SCCS (independent; validated in TCGA),yes
+CRHR2,unknown,Wang 2020 SCCS 59-gene signature,SCCS (independent; validated in TCGA),yes
+PLA2G4C,unknown,Wang 2020 SCCS 59-gene signature,SCCS (independent; validated in TCGA),yes
+ASAH2B,unknown,Wang 2020 SCCS 59-gene signature,SCCS (independent; validated in TCGA),yes
+OCLN,unknown,Wang 2020 SCCS 59-gene signature,SCCS (independent; validated in TCGA),yes
+RPS26,unknown,Wang 2020 SCCS 59-gene signature,SCCS (independent; validated in TCGA),yes
+POLR2J3,unknown,Wang 2020 SCCS 59-gene signature,SCCS (independent; validated in TCGA),yes
+EFCAB2,unknown,Wang 2020 SCCS 59-gene signature,SCCS (independent; validated in TCGA),yes
+SPATA6L,unknown,Wang 2020 SCCS 59-gene signature,SCCS (independent; validated in TCGA),yes
+RASGRP3,unknown,Wang 2020 SCCS 59-gene signature,SCCS (independent; validated in TCGA),yes
+GEN1,unknown,Wang 2020 SCCS 59-gene signature,SCCS (independent; validated in TCGA),yes
+CROCCP2,unknown,Wang 2020 SCCS 59-gene signature,SCCS (independent; validated in TCGA),yes
+LRRK1,unknown,Wang 2020 SCCS 59-gene signature,SCCS (independent; validated in TCGA),yes
+BTN3A1,unknown,Wang 2020 SCCS 59-gene signature,SCCS (independent; validated in TCGA),yes
+TTC12,unknown,Wang 2020 SCCS 59-gene signature,SCCS (independent; validated in TCGA),yes
+MARCH5,unknown,Wang 2020 SCCS 59-gene signature,SCCS (independent; validated in TCGA),yes
+THY1,unknown,Wang 2020 SCCS 59-gene signature,SCCS (independent; validated in TCGA),yes
+SPSB2,unknown,Wang 2020 SCCS 59-gene signature,SCCS (independent; validated in TCGA),yes
+FHOD1,unknown,Wang 2020 SCCS 59-gene signature,SCCS (independent; validated in TCGA),yes
+KIAA1328,unknown,Wang 2020 SCCS 59-gene signature,SCCS (independent; validated in TCGA),yes
+HLA-DPA1,unknown,Wang 2020 SCCS 59-gene signature,SCCS (independent; validated in TCGA),yes
+NINJ1,unknown,Wang 2020 SCCS 59-gene signature,SCCS (independent; validated in TCGA),yes
+RNF135,unknown,Wang 2020 SCCS 59-gene signature,SCCS (independent; validated in TCGA),yes
+FCGR3A,unknown,Wang 2020 SCCS 59-gene signature,SCCS (independent; validated in TCGA),yes
+ZNF514,unknown,Wang 2020 SCCS 59-gene signature,SCCS (independent; validated in TCGA),yes
+RPS23,unknown,Wang 2020 SCCS 59-gene signature,SCCS (independent; validated in TCGA),yes
+NR2F1,unknown,Wang 2020 SCCS 59-gene signature,SCCS (independent; validated in TCGA),yes
+ETFDH,unknown,Wang 2020 SCCS 59-gene signature,SCCS (independent; validated in TCGA),yes
+POLR1A,unknown,Wang 2020 SCCS 59-gene signature,SCCS (independent; validated in TCGA),yes
+EP400P1,unknown,Wang 2020 SCCS 59-gene signature,SCCS (independent; validated in TCGA),yes
+WASH9P,unknown,Wang 2020 SCCS 59-gene signature,SCCS (independent; validated in TCGA),yes
+CCDC163,unknown,Wang 2020 SCCS 59-gene signature,SCCS (independent; validated in TCGA),yes
+APIP,unknown,Wang 2020 SCCS 59-gene signature,SCCS (independent; validated in TCGA),yes
+NBPF26,unknown,Wang 2020 SCCS 59-gene signature,SCCS (independent; validated in TCGA),yes
+SORD,unknown,Wang 2020 SCCS 59-gene signature,SCCS (independent; validated in TCGA),yes
+F8A1,unknown,Wang 2020 SCCS 59-gene signature,SCCS (independent; validated in TCGA),yes
+HLA-DPB1,unknown,Wang 2020 SCCS 59-gene signature,SCCS (independent; validated in TCGA),yes
+GATD3B,unknown,Wang 2020 SCCS 59-gene signature,SCCS (independent; validated in TCGA),yes
+MARCO,unknown,Wang 2020 SCCS 59-gene signature,SCCS (independent; validated in TCGA),yes
+SLX1A,unknown,Wang 2020 SCCS 59-gene signature,SCCS (independent; validated in TCGA),yes
+FAM66B,unknown,Wang 2020 SCCS 59-gene signature,SCCS (independent; validated in TCGA),yes
+IL20RA,unknown,Wang 2020 SCCS 59-gene signature,SCCS (independent; validated in TCGA),yes
+CCDC144A,unknown,Wang 2020 SCCS 59-gene signature,SCCS (independent; validated in TCGA),yes
+BIRC7,unknown,Wang 2020 SCCS 59-gene signature,SCCS (independent; validated in TCGA),yes
+PM20D1,unknown,Wang 2020 SCCS 59-gene signature,SCCS (independent; validated in TCGA),yes
