@@ -216,7 +216,9 @@ class TissueCFGWrapper(torch.nn.Module):
     def forward(self, x, t, y):
         if y is None:
             return self.model(x, t, y)
-        y_cond = y.to(dtype=x.dtype, device=x.device)
+        # keep the label's dtype: integer one-hots feed the baseline's embedding layer
+        # (use_y_emb: True); an all-zero vector is the null label either way
+        y_cond = y.to(device=x.device)
         y_null = torch.zeros_like(y_cond)
         eps_both = self.model(
             x.repeat(2, 1),

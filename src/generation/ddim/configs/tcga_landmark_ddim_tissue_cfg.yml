@@ -34,7 +34,7 @@ model:
     ema: True
     with_attn: False
     is_y_cond: True
-    use_y_emb: False   # pass one-hot / zeroed null vector directly into ResLinear
+    use_y_emb: True    # same label encoding as the baseline (clean comparison); the all-zero null label still works. Was False until 2026-12-02 (tissue_cfg_B used False).
     dim_y_emb: 2
     is_time_embed: False
     num_res_blocks: 0
