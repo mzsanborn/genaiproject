@@ -1,0 +1,77 @@
+!!python/object:argparse.Namespace
+cfg: !!python/object:argparse.Namespace
+  dim_age: 8
+  dim_cancer: 16
+  dim_race: 8
+  dim_sex: 4
+  guidance: null
+  p_drop_all: 0.1
+  p_drop_each: 0.15
+data: !!python/object:argparse.Namespace
+  conditioning: covariates
+  dataset: tcga_landmark
+  dataset_frechet: tcga
+  eval_split: val
+  image_size: 978
+  landmark: true
+  logit_transform: false
+  n_quantiles: 1000
+  nb_nn: 10
+  num_classes: 0
+  num_workers: 4
+  persistent_workers: true
+  scaler_type: standard
+diffusion: !!python/object:argparse.Namespace
+  beta_end: 0.02
+  beta_schedule: quad
+  beta_start: 0.0001
+  num_diffusion_timesteps: 1000
+model: !!python/object:argparse.Namespace
+  attn_resolutions: []
+  d_layers:
+  - 1024
+  - 1024
+  dim_t: 1
+  dim_y_emb: 2
+  dropout: 0.3
+  ema: true
+  ema_rate: 0.999
+  is_time_embed: false
+  is_y_cond: true
+  model: ddim_cfg
+  num_res_blocks: 0
+  parallel: false
+  precision: single
+  type: simple
+  use_y_emb: true
+  var_type: fixedlarge
+  with_attn: false
+optim: !!python/object:argparse.Namespace
+  amsgrad: false
+  beta1: 0.9
+  eps: 1.0e-08
+  lr: 0.0014155477269084
+  optimizer: AdamW
+  scheduler: OneCycle
+  scheduler_gamma: 0.9
+  scheduler_step_size: 500
+  scheduler_warmup: UntunedExponentialWarmup
+  use_scheduler: true
+  use_warmup: false
+  warmup_last_step: 2500
+  warmup_period: 1000
+  weight_decay: 0.01
+sampling: !!python/object:argparse.Namespace
+  batch_size: 2048
+  compute_metrics: true
+  total_samples: 8200
+  use_best: false
+training: !!python/object:argparse.Namespace
+  batch_size: 2048
+  metrics_step: 30000
+  n_epochs: 2500
+  n_iters: 5000000
+  snapshot_freq: 2000
+  val_draws: 8
+  val_every_steps: 1000
+  validation_freq: 2000

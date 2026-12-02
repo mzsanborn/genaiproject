@@ -1,0 +1,7 @@
+checkpoint,sampling,sample_std,real_std
+cfg_maxabs best-val (step 16000),"EMA, 100 DDIM steps",0.6214,0.0891
+cfg_maxabs best-val (step 16000),"EMA, 1000 DDIM steps",0.6749,0.0891
+cfg_maxabs best-val (step 16000),"raw weights, 100 DDIM steps",0.6471,0.0891
+cfg_maxabs final (step 60000),"EMA, 100 DDIM steps",0.0762,0.0891
+baseline_maxabs step 14000,"EMA, 100 DDIM steps",0.578,0.0891
+baseline_maxabs final (step 60000),"EMA, 100 DDIM steps",0.0755,0.0891

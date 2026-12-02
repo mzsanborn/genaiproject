@@ -1,0 +1,7 @@
+checkpoint,split,loss_sum_over_genes,se
+baseline_maxabs step 60000 (final),train subset,8.49,0.07
+baseline_maxabs step 60000 (final),val,32.7,0.76
+baseline_maxabs step 60000 (final),test,33.04,0.77
+baseline_maxabs step 14000,train subset,14.15,0.26
+baseline_maxabs step 14000,val,27.18,0.79
+baseline_maxabs step 14000,test,26.85,0.74
