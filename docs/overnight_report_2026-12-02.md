@@ -79,9 +79,18 @@ What this shows:
   patients under 40 (68 → 28–32) and Black patients (36 → 16–19).
 * **CFG dropout costs some overall fidelity** (12.6 → 21.6): the CFG model sees each covariate only
   ~77% of the time in training. It is better for Asian patients and under-40s, and best for age.
-* **Tissue CFG is worse than the plain baseline** (57.4 vs 28.7). Its config also passes the
+* **Tissue CFG is worse than the plain baseline** (57.4 vs 28.7). Its config also passed the
   one-hot label directly (`use_y_emb: False`) where the baseline uses the embedding, so label
-  dropout and label encoding are confounded here.
+  dropout and label encoding were confounded. **Resolved in a follow-up run the next morning**
+  (`tissue_cfg_B2`, same label encoding, design and seed as the baseline; only label dropout
+  differs): Fréchet 60.3 vs 28.7 for the baseline, White / Black / Asian / under-40 39.4 / 53.3 /
+  41.0 / 80.5 vs 21.2 / 35.9 / 24.3 / 68.1, coverage 0.94 vs 0.98. So the encoding was not the
+  cause: **training with 10% label dropout roughly doubles the distance to real data at w = 1**,
+  the same direction as for the demographics models (12.6 without CFG → 21.6 with). Guidance makes
+  it worse, as for the CFG model: 63.1 (w = 1.5), 87.1 (2), 123.0 (3). Two bugs had to be fixed
+  first: the tissue-CFG label dropout and its guidance wrapper both turned the integer one-hot
+  labels into floats, which only breaks with the embedding encoding (commits `4c249ae`, `cce9192`;
+  the overnight `tissue_cfg_B` was unaffected). Data: `results/overnight_2026-12-02/tissue_cfg_B2/`.
 
 Caveats: the demographics models condition on cancer type (33 classes) and the tissue models on
 tissue (24), so part of the cancer-type accuracy gap (0.915 vs ~0.70) is label resolution
@@ -141,8 +150,7 @@ across seeds (± 3–4), so single-run group differences of that size are not me
 
 1. **Which model generates the project's synthetic data?** `demographics_no_cfg_B` has the best
    fidelity; `cfg_B` (w = 1) is close and also supports guidance. They could both be reported.
-2. **Fix the tissue-CFG comparison** (same label encoding as the baseline) if it stays in the report.
-3. **Gene discovery:** run it on `cfg_B`, comparing race-guided vs unguided samples per cancer type,
-   then validate flagged genes against real-data differential expression within each group.
+2. ~~Fix the tissue-CFG comparison~~: done (`tissue_cfg_B2`, see Section 1).
+3. ~~Gene discovery~~: done, see [gene_discovery_2026-12-02.md](gene_discovery_2026-12-02.md).
 4. Seed replicates for the Stage B models (one seed each so far).
 5. Fix the keep-awake helper before the next overnight queue.

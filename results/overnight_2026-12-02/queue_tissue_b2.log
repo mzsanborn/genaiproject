@@ -1,0 +1,10 @@
+[08:35:27] QUEUE START
+[08:47:56] TRAINED tissue_cfg_B2
+[08:49:46] EVALUATED tissue_cfg_B2 [images]
+[08:52:26] GUIDED tissue_cfg_B2 g=1.5
+[08:53:13] EVALUATED tissue_cfg_B2 [images_g1.5]
+[08:55:58] GUIDED tissue_cfg_B2 g=2
+[08:56:45] EVALUATED tissue_cfg_B2 [images_g2]
+[08:59:23] GUIDED tissue_cfg_B2 g=3
+[09:00:10] EVALUATED tissue_cfg_B2 [images_g3]
+[09:00:10] TISSUE B2 DONE
