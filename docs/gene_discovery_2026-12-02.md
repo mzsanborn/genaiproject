@@ -19,8 +19,9 @@ Script: [`gene_discovery.py`](../gene_discovery.py). Data: [`results/gene_discov
    "flagged" even where real data has none).
 4. **Breast cancer, Black vs White patients, is the one well-powered, replicable result:**
    228 landmark genes differ in the same direction in real training data, held-out patients and
-   both models. They likely reflect the higher share of basal-like / ER-negative tumours among
-   Black patients rather than race itself (no subtype data in our clinical file to adjust).
+   both models. **Only partly explained by tumour subtype and collection site:** after adjusting
+   for PAM50 subtype and tissue source site, 194 of the 228 remain significant, with effects about
+   40% smaller ([subtype and site check](#subtype-and-site-check-brca-black-vs-white)).
 5. **Race-only guidance (w = 2) changes nothing substantive**: same agreement with real data,
    more "flagged" genes.
 
@@ -88,10 +89,32 @@ effect size (SD units; positive = higher in Black patients):
 | NUP85 | +0.83 | +0.65 | +0.99 | +0.89 |
 | SLC25A46 | −0.83 | −0.77 | −1.30 | −1.29 |
 
-Interpretation caveat: higher proliferation genes (AURKB) and lower RB1 / CREB1 fit the known higher
-frequency of basal-like, ER-negative breast tumours in Black women. Without PAM50 or receptor status
-we cannot tell race-associated subtype composition from race effects within a subtype. The models
-learned the same mixture, so they cannot either.
+## Subtype and site check: BRCA Black vs White
+
+PAM50 subtypes from the TCGA Pan-Cancer Atlas subtype table (`TCGASubtype.20170308.tsv.gz`, UCSC Xena
+Pan-Cancer hub; saved in `newdata/external_subtypes/`), available for all 937 patients. Subtype mix
+differs strongly by race (Basal-like 35% of Black vs 15% of White patients; Luminal A 34% vs 58%),
+so it was the first suspect. Race coefficient per gene from OLS on log2 expression:
+
+| Adjusted for | Black / White | Real DE genes | Robust 228 still significant | Median effect (SD) |
+|---|---|---|---|---|
+| nothing | 182 / 755 | 680 | 228 | 0.59 |
+| PAM50 subtype | 182 / 755 | 648 | 226 | 0.51 |
+| tissue source site | 182 / 755 | 599 | 217 | 0.44 |
+| subtype + site | 182 / 755 | 401 | 194 | 0.34 |
+| subtype + site, sites with both Black and White patients only | 164 / 563 | 393 | 191 | 0.33 |
+
+Within each subtype the race difference persists (Luminal A 489 DE genes, Luminal B 126,
+Basal-like 303, HER2-enriched 182, Normal-like 59; pattern correlation with the unadjusted
+difference 0.72–0.85).
+
+So subtype composition and collection site together explain about 40% of the effect size, but most
+of the race-associated differences remain. Not adjusted for: tumour purity, stage, and genetic
+ancestry itself; "race" here still means race plus anything correlated with it. The models learned
+the unadjusted mixture (Spearman 0.97 with unadjusted vs 0.87–0.88 with subtype + site-adjusted real
+effects); separating race from subtype inside a model would need subtype as an extra conditioning
+label and retraining. Files: `BRCA_black_adjustments.csv`, `BRCA_black_subtype_adjusted.csv`,
+`BRCA_black_within_subtype.csv`, `BRCA_pam50_by_race.csv`.
 
 ## Race-only guidance (w = 2)
 

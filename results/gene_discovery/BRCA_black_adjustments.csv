@@ -1,0 +1,6 @@
+adjustment,n_black,n_white,DE_genes,robust228_survive,median_abs_effect_228
+unadjusted,182,755,680,228,0.5922238892984757
+subtype,182,755,648,226,0.5079444208311457
+site,182,755,599,217,0.43620897211147225
+subtype + site,182,755,401,194,0.34021874816513564
+"subtype + site, mixed sites only",164,563,393,191,0.3314288935559768
