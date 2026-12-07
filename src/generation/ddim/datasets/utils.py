@@ -15,7 +15,7 @@ from sklearn.preprocessing import OneHotEncoder, StandardScaler, MinMaxScaler, Q
 from sklearn.model_selection import train_test_split
 import torch.utils.data as data_utils
 
-from src.generation.ddim.covariates import encode_covariates
+from src.generation.ddim.covariates import encode_covariates, CANCER_COHORTS
 
 # Repo root = four levels up from src/generation/ddim/datasets/utils.py
 REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "..", ".."))
@@ -107,17 +107,21 @@ def process_tcga_covariates(split:str="train"):
     y = encode_covariates(df)
     return X, y
 
-def process_tcga_data(test:bool=False, landmark:bool=False, split:str=None):
+def process_tcga_data(test:bool=False, landmark:bool=False, split:str=None, label:str="tissue"):
     """
     Parameters:
         test (bool): whether to process the test set (legacy; use split)
         landmark (bool): whether to keep only landmark genes
         split (str): 'train', 'val' or 'test'
+        label (str): which one-hot label to return as categorical covariates:
+                     'tissue' (24 tissues, original) or 'cancer' (33 TCGA cohorts, as in covariates.py)
     Returns:
         tuple of processed genes (tensor), processed numerical covariates (tensor), categorical covariates (tensor)
     """
+    assert label in ("tissue", "cancer"), label
     df_tcga = load_tcga(test, split=split)
-    df_tcga = clean_data(df_tcga, keep_cols = ['age','gender','cancer', 'tissue_type'])
+    keep = ['age','gender','cancer', 'tissue_type'] + (['cohort'] if label == "cancer" else [])
+    df_tcga = clean_data(df_tcga, keep_cols = keep)
 
     # age, gender, cancer
     numerical_covs = df_tcga[['age','gender','cancer']]
@@ -129,18 +133,22 @@ def process_tcga_data(test:bool=False, landmark:bool=False, split:str=None):
     numerical_covs = numerical_covs.values
     numerical_covs = numerical_covs.astype(np.float32)
 
-    # One-hot tissue types
-    Tissue_Encoder = OneHotEncoder(handle_unknown='ignore') # Init encoder
-    Tissue_Encoder.fit(np.unique(TCGA_TISSUES).reshape(-1,1))
+    # One-hot label: tissue type (24 classes) or cancer cohort (33 classes)
+    if label == "cancer":
+        classes, label_col = CANCER_COHORTS, 'cohort'
+    else:
+        classes, label_col = np.unique(TCGA_TISSUES), 'tissue_type'
+    Label_Encoder = OneHotEncoder(handle_unknown='error') # Init encoder
+    Label_Encoder.fit(np.array(classes).reshape(-1,1))
 
-    categorical_covs = df_tcga['tissue_type'].to_numpy()
+    categorical_covs = df_tcga[label_col].to_numpy()
     # reshape to features vector
     categorical_covs = categorical_covs.reshape((-1,1))
-    categorical_covs = Tissue_Encoder.transform(X = categorical_covs)
+    categorical_covs = Label_Encoder.transform(X = categorical_covs)
     print(categorical_covs.shape)
     categorical_covs = categorical_covs.astype(int)
 
-    true = df_tcga.drop(columns = ['age','gender','cancer','tissue_type'])
+    true = df_tcga.drop(columns = [c for c in ['age','gender','cancer','tissue_type','cohort'] if c in df_tcga.columns])
 
     if landmark: # Get only 978 landmark genes
         df_tcga_union_landmark = pd.read_csv(LANDMARK_FILE) # Load landmark genes ids
@@ -211,15 +219,15 @@ def get_tcga_datasets(scaler_type:str="standard", conditioning:str="tissue", eva
     ----
     Parameters:
         scaler_type (str): type of data scaling (e.g., minmax, standard, maxabs)
-        conditioning (str): 'tissue' (baseline: one-hot tissue labels) or
+        conditioning (str): 'tissue' (baseline: one-hot tissue labels), 'cancer' (one-hot TCGA cohort, 33 classes) or
                             'covariates' (CFG: cancer type, sex, race, age; see covariates.py)
         eval_split (str): which held-out split to return second ('val' or 'test')
     Returns:
         tuple of train and held-out sets as pytorch datasets
     """
-    if conditioning == "tissue":
-        X_train, _, y_train = process_tcga_data(landmark=True, split="train")
-        X_test, _, y_test = process_tcga_data(landmark=True, split=eval_split)
+    if conditioning in ("tissue", "cancer"):
+        X_train, _, y_train = process_tcga_data(landmark=True, split="train", label=conditioning)
+        X_test, _, y_test = process_tcga_data(landmark=True, split=eval_split, label=conditioning)
     elif conditioning == "covariates":
         X_train, y_train = process_tcga_covariates("train")
         X_test, y_test = process_tcga_covariates(eval_split)

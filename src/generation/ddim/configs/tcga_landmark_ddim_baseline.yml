@@ -1,11 +1,11 @@
 data:
     dataset: "tcga_landmark"
-    conditioning: "tissue" # baseline: one-hot tissue (original label scheme)
+    conditioning: "cancer" # one-hot TCGA cohort (33 classes; was "tissue", 24 classes)
     eval_split: "val" # held-out split loaded alongside train (val|test)
     dataset_frechet: "tcga"
     landmark: True
     image_size: 978 # size of genes vector 
-    num_classes: 24 # number of conditioning classes
+    num_classes: 33 # number of conditioning classes (TCGA cohorts; was 24 tissues)
     scaler_type: "standard" # per-gene z-score (fit on train). Was "maxabs": real-data spread (0.09) tiny vs diffusion noise (1.0); only end-of-schedule checkpoints sampled well, with heavy memorisation. Options: standard/minmax/robust/maxabs
     n_quantiles: 1000
     logit_transform: false # None
