@@ -82,16 +82,29 @@ def fetch_from_backup(model, backup_root, dest):
     return be
 
 
-def check_sample_order(cfg, lab, meta_train, y_tissue_train):
+def check_sample_order(cfg, lab, meta_train, y_label_train):
+    """y_label_train: the one-hot label matrix the generator was conditioned on for this run
+    ('tissue' -> 24 columns, 'cancer' -> 33 columns); unused for the covariate (CFG) models."""
     cond = getattr(cfg.data, "conditioning", "tissue")
-    if cond == "tissue":
-        ok = lab.shape == y_tissue_train.shape and np.array_equal(lab, y_tissue_train)
+    if cond in ("tissue", "cancer"):
+        ref = y_label_train
+        ok = lab.shape == ref.shape and np.array_equal(lab, ref)
     else:
         ref = encode_covariates(meta_train).numpy()[:, :lab.shape[1]]  # older runs saved 4 columns
         ok = lab.shape == ref.shape and np.allclose(lab, ref, equal_nan=True)
     if not ok:
+        why = f"samples_label.csv {lab.shape} vs training labels {ref.shape}"
+        if lab.shape[1:] == ref.shape[1:]:
+            n = min(len(lab), len(ref))
+            bad = np.where(~np.isclose(lab[:n].astype(float), ref[:n].astype(float), equal_nan=True).all(axis=1))[0]
+            same_set = (len(lab) == len(ref)
+                        and sorted(map(tuple, lab.tolist())) == sorted(map(tuple, ref.tolist())))
+            why += (f"; {len(bad)} of {n} compared rows differ (first: {bad[:5].tolist()}); "
+                    f"same rows in a different order: {same_set}")
+        elif lab.shape[1] != ref.shape[1]:
+            why += " (different number of label columns: run was made with a different label scheme)"
         raise RuntimeError("samples_label.csv does not match the training patients in order; "
-                           "cannot assign demographics to synthetic samples")
+                           "cannot assign demographics to synthetic samples. " + why)
     return cond
 
 
@@ -227,8 +240,12 @@ def main():
     cfg, X_syn, lab = load_run(args.run, args.images)
     scaler_type = cfg.data.scaler_type
     # real data in the generator's scaled space (scaler fit on real train, as in training)
-    tr, va = get_tcga_datasets(scaler_type, conditioning="tissue", eval_split="val")
-    _, te = get_tcga_datasets(scaler_type, conditioning="tissue", eval_split="test")
+    # label scheme of this run: the one-hot the generator saw ('tissue' or 'cancer'); the gene
+    # matrices X are identical either way. CFG ('covariates') runs just need any one-hot here.
+    run_cond = getattr(cfg.data, "conditioning", "tissue")
+    label_mode = run_cond if run_cond in ("tissue", "cancer") else "tissue"
+    tr, va = get_tcga_datasets(scaler_type, conditioning=label_mode, eval_split="val")
+    _, te = get_tcga_datasets(scaler_type, conditioning=label_mode, eval_split="test")
     X_tr, X_va, X_te = (d.tensors[0].numpy() for d in (tr, va, te))
     m_tr, m_va, m_te = (load_tcga(split=s) for s in ("train", "val", "test"))
     cond = check_sample_order(cfg, lab, m_tr, tr.tensors[1].numpy())
