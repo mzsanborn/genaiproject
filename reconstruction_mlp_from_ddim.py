@@ -137,8 +137,9 @@ def parse_args_and_config():
     if args.with_best_params=='y':
         best_params = pd.read_csv(f"./src/generation/ddim/results/tissue_search_{config['data']['dataset']}.csv", sep=',')
         config['diffusion']['beta_schedule'] = str(best_params['beta_schedule'].item())
-        config['model']['d_layers'] = [int(best_params['dim_layers'].item()), int(best_params['dim_layers'].item())]
-        config['model']['dropout'] = float(best_params['dropout'].item())
+        if not config['model'].get('keep_config_architecture', False):  # adopted-design configs keep their own width/dropout
+            config['model']['d_layers'] = [int(best_params['dim_layers'].item()), int(best_params['dim_layers'].item())]
+            config['model']['dropout'] = float(best_params['dropout'].item())
         config['optim']['lr'] = float(best_params['lr'].item())
         config['model']['is_time_embed'] = bool(best_params['time_sinus_embed'].item())
     
