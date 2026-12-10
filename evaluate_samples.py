@@ -114,8 +114,12 @@ def main():
     gen = pd.read_csv(os.path.join(img, "samples.csv"), header=None).to_numpy(np.float32)
     lab = pd.read_csv(os.path.join(img, "samples_label.csv"), header=None).to_numpy()
 
-    tr, va = get_tcga_datasets(cfg.data.scaler_type, conditioning="tissue", eval_split="val")
-    _, te = get_tcga_datasets(cfg.data.scaler_type, conditioning="tissue", eval_split="test")
+    # label scheme the run was trained with (tissue: 24 classes, cancer: 33 cohorts); covariate
+    # runs are checked against encode_covariates instead, so any one-hot scheme works for them
+    lab_scheme = getattr(cfg.data, "conditioning", "tissue")
+    lab_scheme = lab_scheme if lab_scheme in ("tissue", "cancer") else "tissue"
+    tr, va = get_tcga_datasets(cfg.data.scaler_type, conditioning=lab_scheme, eval_split="val")
+    _, te = get_tcga_datasets(cfg.data.scaler_type, conditioning=lab_scheme, eval_split="test")
     Xtr = tr.tensors[0].numpy(); Xho = np.vstack([va.tensors[0].numpy(), te.tensors[0].numpy()])
     mtr = load_tcga(split="train")
     mho = pd.concat([load_tcga(split="val"), load_tcga(split="test")], ignore_index=True)
